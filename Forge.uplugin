@@ -1,0 +1,35 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "1.0",
+	"FriendlyName": "Forge",
+	"Description": "One editor workbench for building a game from text and commands: Widget Builder (UMG from layout specs and C++ parents), Level Builder (text level specs -> replicated blockout -> gameplay checks and heatmaps), override tables (class-keyed text balance files applied at runtime), and engine operations (create/duplicate/rename/delete assets, edit any property, Blueprint class defaults and graph nodes, spawn/edit actors) — all as console commands, a request-file runner for unattended editor sessions, and a tabbed GUI (Tools > Forge).",
+	"Category": "Editor",
+	"CreatedBy": "CombatBox",
+	"CanContainContent": false,
+	"IsBetaVersion": false,
+	"Installed": false,
+	"EnabledByDefault": true,
+	"Modules": [
+		{
+			"Name": "ForgeData",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "LevelBuilder",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "WidgetBuilderEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ForgeEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
+		}
+	]
+}

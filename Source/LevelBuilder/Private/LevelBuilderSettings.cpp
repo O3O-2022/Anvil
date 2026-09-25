@@ -1,0 +1,18 @@
+// Level Builder
+
+#include "LevelBuilderSettings.h"
+
+#include "Engine/StaticMesh.h"
+#include "Materials/MaterialInterface.h"
+
+ULevelBuilderSettings::ULevelBuilderSettings()
+{
+	// 엔진 기본 상자 · 재질 — 아무 프로젝트에나 있다. 블록아웃은 예쁠 필요가 없고, 어디서나 서야 한다.
+	BlockMesh = TSoftObjectPtr<UStaticMesh>(FSoftObjectPath(TEXT("/Engine/BasicShapes/Cube.Cube")));
+	BlockMaterial = TSoftObjectPtr<UMaterialInterface>(FSoftObjectPath(TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial")));
+}
+
+const FLBKindMapping* ULevelBuilderSettings::FindKind(FName Kind) const
+{
+	return Kinds.FindByPredicate([Kind](const FLBKindMapping& Mapping) { return Mapping.Kind == Kind; });
+}

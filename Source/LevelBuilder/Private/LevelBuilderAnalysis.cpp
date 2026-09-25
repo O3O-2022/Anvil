@@ -1,0 +1,686 @@
+// Level Builder
+
+#include "LevelBuilderAnalysis.h"
+
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "LevelBuilderInstance.h"
+#include "LevelBuilderSettings.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Paths.h"
+#include "Modules/ModuleManager.h"
+
+namespace LBCheck
+{
+	constexpr int32 Directions = 16;
+
+	/** 도형이 덮는 칸들에 대해 `Fn(인덱스)`. 돌려 놓은 사각형이라 둘러싼 상자를 훑고 칸 가운데를 도형 좌표로 되돌려 본다. */
+	template <typename TFn>
+	void ForEachCovered(const FLBReport& R, const FLBShape& Shape, TFn&& Fn)
+	{
+		const double Rad = FMath::DegreesToRadians(Shape.Yaw);
+		const double C = FMath::Cos(Rad);
+		const double S = FMath::Sin(Rad);
+		// 칸보다 얇은 것(0.4m 벽)은 칸 가운데 사이로 빠져 통째로 사라졌다 — 적어도 한 칸은 덮게 한다.
+		const double MinHalf = R.Cell * 0.51;
+		const double Hx = FMath::Max(Shape.Size.X * 0.5, MinHalf);
+		const double Hy = FMath::Max(Shape.Size.Y * 0.5, MinHalf);
+		const double Ex = FMath::Abs(Hx * C) + FMath::Abs(Hy * S);
+		const double Ey = FMath::Abs(Hx * S) + FMath::Abs(Hy * C);
+		const FIntPoint Min = R.ToCell(Shape.Center - FVector2D(Ex, Ey));
+		const FIntPoint Max = R.ToCell(Shape.Center + FVector2D(Ex, Ey));
+		for (int32 Y = FMath::Max(0, Min.Y); Y <= FMath::Min(R.H - 1, Max.Y); ++Y)
+		{
+			for (int32 X = FMath::Max(0, Min.X); X <= FMath::Min(R.W - 1, Max.X); ++X)
+			{
+				const FVector2D D = R.ToWorld(X, Y) - Shape.Center;
+				const double Lx = D.X * C + D.Y * S;
+				const double Ly = -D.X * S + D.Y * C;
+				if (FMath::Abs(Lx) <= Hx && FMath::Abs(Ly) <= Hy)
+				{
+					Fn(R.Index(X, Y));
+				}
+			}
+		}
+	}
+
+	/** 막힌 칸이면 가까운 걸을 수 있는 칸으로(최대 `MaxRing` 칸). 본진 · 거점 한가운데에 물건이 있어도 잴 수 있게. */
+	int32 NearestWalkable(const FLBReport& R, FIntPoint P, int32 MaxRing)
+	{
+		for (int32 Ring = 0; Ring <= MaxRing; ++Ring)
+		{
+			for (int32 Dy = -Ring; Dy <= Ring; ++Dy)
+			{
+				for (int32 Dx = -Ring; Dx <= Ring; ++Dx)
+				{
+					if (FMath::Max(FMath::Abs(Dx), FMath::Abs(Dy)) != Ring)
+					{
+						continue;
+					}
+					const int32 X = P.X + Dx;
+					const int32 Y = P.Y + Dy;
+					if (R.InBounds(X, Y) && R.Walkable[R.Index(X, Y)])
+					{
+						return R.Index(X, Y);
+					}
+				}
+			}
+		}
+		return INDEX_NONE;
+	}
+
+	/** 여러 출발 칸에서 걸은 거리(미터). 8방향, 대각은 √2. 모서리를 자르지 않는다(대각 이동은 양옆이 다 열려 있어야). */
+	TArray<float> Dijkstra(const FLBReport& R, const TArray<int32>& Sources)
+	{
+		TArray<float> Dist;
+		Dist.Init(-1.f, R.W * R.H);
+		struct FNode { float D; int32 I; bool operator<(const FNode& O) const { return D < O.D; } };
+		TArray<FNode> Heap;
+		for (const int32 S : Sources)
+		{
+			if (S != INDEX_NONE)
+			{
+				Dist[S] = 0.f;
+				Heap.HeapPush(FNode{ 0.f, S });
+			}
+		}
+		const int32 Dx[8] = { 1, -1, 0, 0, 1, 1, -1, -1 };
+		const int32 Dy[8] = { 0, 0, 1, -1, 1, -1, 1, -1 };
+		const float Step = static_cast<float>(R.Cell);
+		while (Heap.Num() > 0)
+		{
+			FNode Node;
+			Heap.HeapPop(Node);
+			if (Node.D > Dist[Node.I] + KINDA_SMALL_NUMBER)
+			{
+				continue;
+			}
+			const int32 X = Node.I % R.W;
+			const int32 Y = Node.I / R.W;
+			for (int32 K = 0; K < 8; ++K)
+			{
+				const int32 Nx = X + Dx[K];
+				const int32 Ny = Y + Dy[K];
+				if (!R.InBounds(Nx, Ny) || !R.Walkable[R.Index(Nx, Ny)])
+				{
+					continue;
+				}
+				if (K >= 4 && (!R.Walkable[R.Index(Nx, Y)] || !R.Walkable[R.Index(X, Ny)]))
+				{
+					continue;
+				}
+				const float Nd = Node.D + (K >= 4 ? Step * UE_SQRT_2 : Step);
+				const int32 Ni = R.Index(Nx, Ny);
+				if (Dist[Ni] < 0.f || Nd < Dist[Ni])
+				{
+					Dist[Ni] = Nd;
+					Heap.HeapPush(FNode{ Nd, Ni });
+				}
+			}
+		}
+		return Dist;
+	}
+
+	/** 선 눈높이 직선이 막히기 전까지 몇 미터 가나. */
+	double Ray(const FLBReport& R, const FVector2D& From, const FVector2D& Dir, double MaxLen, FVector2D& OutEnd)
+	{
+		const double Step = R.Cell * 0.5;
+		double Len = 0.0;
+		OutEnd = From;
+		while (Len < MaxLen)
+		{
+			const FVector2D P = From + Dir * (Len + Step);
+			const FIntPoint C = R.ToCell(P);
+			if (!R.InBounds(C.X, C.Y) || R.StandBlock[R.Index(C.X, C.Y)])
+			{
+				break;
+			}
+			Len += Step;
+			OutEnd = P;
+		}
+		return Len;
+	}
+
+	FColor TeamColor(int32 Team)
+	{
+		static const FColor Colors[] = { FColor(60, 130, 255), FColor(235, 80, 60), FColor(80, 205, 95), FColor(240, 210, 60), FColor(190, 110, 240) };
+		return Colors[FMath::Clamp(Team, 0, 4)];
+	}
+}
+
+FIntPoint FLBReport::ToCell(const FVector2D& World) const
+{
+	return FIntPoint(FMath::FloorToInt((World.X - Origin.X) / Cell), FMath::FloorToInt((World.Y - Origin.Y) / Cell));
+}
+
+FVector2D FLBReport::ToWorld(int32 X, int32 Y) const
+{
+	return Origin + FVector2D((X + 0.5) * Cell, (Y + 0.5) * Cell);
+}
+
+FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FString>& ParseErrors)
+{
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	FLBReport R;
+	R.LevelName = Spec.Name;
+	R.Errors = ParseErrors;
+	// 큰 맵은 칸을 키운다 — 300×300을 넘으면 시야선 계산이 초 단위가 된다.
+	R.Cell = FMath::Max<double>(Settings->CellSize, FMath::Max(Spec.Size.X, Spec.Size.Y) / 300.0);
+	R.W = FMath::Max(1, FMath::CeilToInt(Spec.Size.X / R.Cell));
+	R.H = FMath::Max(1, FMath::CeilToInt(Spec.Size.Y / R.Cell));
+	R.Origin = -Spec.Size * 0.5;
+	const int32 N = R.W * R.H;
+	R.Height.Init(0.f, N);
+	R.StandBlock.Init(0, N);
+	TArray<uint8> WalkBlock;
+	WalkBlock.Init(0, N);
+	TArray<uint8> CrouchBlock;
+	CrouchBlock.Init(0, N);
+
+	const double Step = Settings->StepHeight;
+	const double Eye = Settings->EyeHeight;
+	const double Crouch = Settings->CrouchEyeHeight;
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (!Shape.IsGeometry())
+		{
+			continue;
+		}
+		const bool bGround = Shape.Z <= Step;
+		const bool bWalk = bGround && Shape.Top() > Step;
+		const bool bStand = Shape.Z <= Eye && Shape.Top() >= Eye;
+		const bool bCrouch = Shape.Z <= Crouch && Shape.Top() >= Crouch;
+		LBCheck::ForEachCovered(R, Shape, [&](int32 I)
+		{
+			if (bGround)
+			{
+				R.Height[I] = FMath::Max(R.Height[I], static_cast<float>(Shape.Top()));
+			}
+			WalkBlock[I] |= bWalk ? 1 : 0;
+			R.StandBlock[I] |= bStand ? 1 : 0;
+			CrouchBlock[I] |= bCrouch ? 1 : 0;
+		});
+	}
+
+	// 사람 반지름만큼 벽을 두껍게 친다 — 캡슐이 못 지나가는 틈을 길로 세면 거리가 거짓말을 한다.
+	R.Walkable.Init(1, N);
+	const int32 Inflate = FMath::CeilToInt(Settings->AgentRadius / R.Cell);
+	for (int32 Y = 0; Y < R.H; ++Y)
+	{
+		for (int32 X = 0; X < R.W; ++X)
+		{
+			if (!WalkBlock[R.Index(X, Y)])
+			{
+				continue;
+			}
+			for (int32 Dy = -Inflate; Dy <= Inflate; ++Dy)
+			{
+				for (int32 Dx = -Inflate; Dx <= Inflate; ++Dx)
+				{
+					if (Dx * Dx + Dy * Dy <= Inflate * Inflate && R.InBounds(X + Dx, Y + Dy))
+					{
+						R.Walkable[R.Index(X + Dx, Y + Dy)] = 0;
+					}
+				}
+			}
+		}
+	}
+
+	// 엄폐 곁 — 앉은 눈을 가리는 칸에서 `CoverReach` 안.
+	R.Covered.Init(0, N);
+	const int32 Reach = FMath::CeilToInt(Settings->CoverReach / R.Cell);
+	for (int32 Y = 0; Y < R.H; ++Y)
+	{
+		for (int32 X = 0; X < R.W; ++X)
+		{
+			if (!CrouchBlock[R.Index(X, Y)])
+			{
+				continue;
+			}
+			for (int32 Dy = -Reach; Dy <= Reach; ++Dy)
+			{
+				for (int32 Dx = -Reach; Dx <= Reach; ++Dx)
+				{
+					if (Dx * Dx + Dy * Dy <= Reach * Reach && R.InBounds(X + Dx, Y + Dy))
+					{
+						R.Covered[R.Index(X + Dx, Y + Dy)] = 1;
+					}
+				}
+			}
+		}
+	}
+
+	// 본진 · 거점.
+	TMap<int32, TArray<int32>> SourcesByTeam;
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (Shape.Kind != ELBShapeKind::Actor)
+		{
+			continue;
+		}
+		if (Shape.ActorKind == TEXT("Base"))
+		{
+			R.BasePos.Add(Shape.Center);
+			R.BaseTeam.Add(Shape.Team);
+			const int32 Cell = LBCheck::NearestWalkable(R, R.ToCell(Shape.Center), FMath::CeilToInt(5.0 / R.Cell));
+			if (Cell == INDEX_NONE)
+			{
+				R.Errors.Add(FString::Printf(TEXT("%d째 줄: 본진(팀 %d) 둘레 5m가 전부 막혀 있다"), Shape.Line, Shape.Team));
+			}
+			SourcesByTeam.FindOrAdd(Shape.Team).Add(Cell);
+		}
+		else if (Shape.ActorKind == TEXT("Objective"))
+		{
+			R.ObjectiveNames.Add(Shape.Name.IsEmpty() ? FString::Printf(TEXT("#%d"), R.ObjectiveNames.Num() + 1) : Shape.Name);
+			R.ObjectivePos.Add(Shape.Center);
+			R.ObjectiveRadius.Add(Shape.Radius);
+		}
+	}
+	SourcesByTeam.GetKeys(R.Teams);
+	R.Teams.Sort();
+	if (R.Teams.Num() < 2)
+	{
+		R.Warnings.Add(FString::Printf(TEXT("본진이 %d팀뿐이다 — 팀 간 비교를 못 한다"), R.Teams.Num()));
+	}
+	for (const int32 Team : R.Teams)
+	{
+		R.TeamDistance.Add(LBCheck::Dijkstra(R, SourcesByTeam[Team]));
+	}
+
+	// 시야선 — 큰 맵은 두 칸에 하나만 재고 옆 칸에 나눠 준다.
+	R.Exposure.Init(0, N);
+	R.MaxSight.Init(0.f, N);
+	const int32 Stride = N > 40000 ? 2 : 1;
+	const double MaxLen = Spec.Size.Size();
+	for (int32 Y = 0; Y < R.H; Y += Stride)
+	{
+		for (int32 X = 0; X < R.W; X += Stride)
+		{
+			if (!R.Walkable[R.Index(X, Y)])
+			{
+				continue;
+			}
+			const FVector2D From = R.ToWorld(X, Y);
+			uint8 Long = 0;
+			double CellMax = 0.0;
+			for (int32 D = 0; D < LBCheck::Directions; ++D)
+			{
+				const double A = 2.0 * UE_DOUBLE_PI * D / LBCheck::Directions;
+				FVector2D End;
+				const double Len = LBCheck::Ray(R, From, FVector2D(FMath::Cos(A), FMath::Sin(A)), MaxLen, End);
+				Long += Len >= Settings->LongSight ? 1 : 0;
+				CellMax = FMath::Max(CellMax, Len);
+				if (Len > R.LongestSight)
+				{
+					R.LongestSight = Len;
+					R.LongestFrom = From;
+					R.LongestTo = End;
+				}
+			}
+			for (int32 Sy = 0; Sy < Stride; ++Sy)
+			{
+				for (int32 Sx = 0; Sx < Stride; ++Sx)
+				{
+					if (R.InBounds(X + Sx, Y + Sy))
+					{
+						R.Exposure[R.Index(X + Sx, Y + Sy)] = Long;
+						R.MaxSight[R.Index(X + Sx, Y + Sy)] = static_cast<float>(CellMax);
+					}
+				}
+			}
+		}
+	}
+
+	// 비율.
+	int32 Walk = 0, CoveredCount = 0, Exposed = 0, Lane = 0;
+	R.LongLaneThreshold = Settings->WarnLongestSight;
+	for (int32 I = 0; I < N; ++I)
+	{
+		if (!R.Walkable[I])
+		{
+			continue;
+		}
+		++Walk;
+		CoveredCount += R.Covered[I] ? 1 : 0;
+		Exposed += R.Exposure[I] >= 6 ? 1 : 0;
+		Lane += R.MaxSight[I] > Settings->WarnLongestSight ? 1 : 0;
+	}
+	R.LongLanePercent = 100.0 * Lane / FMath::Max(1, Walk);
+	R.WalkablePercent = 100.0 * Walk / FMath::Max(1, N);
+	R.CoveredPercent = 100.0 * CoveredCount / FMath::Max(1, Walk);
+	R.ExposedPercent = 100.0 * Exposed / FMath::Max(1, Walk);
+
+	// 거점마다 팀별 거리 · 트인 정도.
+	for (int32 O = 0; O < R.ObjectivePos.Num(); ++O)
+	{
+		const int32 Cell = LBCheck::NearestWalkable(R, R.ToCell(R.ObjectivePos[O]), FMath::CeilToInt(5.0 / R.Cell));
+		TArray<double>& Row = R.ObjectiveDistance.AddDefaulted_GetRef();
+		for (int32 T = 0; T < R.Teams.Num(); ++T)
+		{
+			const double D = Cell == INDEX_NONE ? -1.0 : R.TeamDistance[T][Cell];
+			Row.Add(D);
+			if (D < 0.0)
+			{
+				R.Errors.Add(FString::Printf(TEXT("거점 %s: 팀 %d 본진에서 걸어서 못 간다"), *R.ObjectiveNames[O], R.Teams[T]));
+			}
+		}
+		double Sum = 0.0;
+		int32 Count = 0;
+		const int32 Rad = FMath::CeilToInt(R.ObjectiveRadius[O] / R.Cell);
+		const FIntPoint C = R.ToCell(R.ObjectivePos[O]);
+		for (int32 Dy = -Rad; Dy <= Rad; ++Dy)
+		{
+			for (int32 Dx = -Rad; Dx <= Rad; ++Dx)
+			{
+				if (Dx * Dx + Dy * Dy <= Rad * Rad && R.InBounds(C.X + Dx, C.Y + Dy) && R.Walkable[R.Index(C.X + Dx, C.Y + Dy)])
+				{
+					Sum += R.Exposure[R.Index(C.X + Dx, C.Y + Dy)];
+					++Count;
+				}
+			}
+		}
+		R.ObjectiveExposure.Add(Count > 0 ? Sum / Count : 0.0);
+	}
+
+	// 공정성 — 팀마다 거점 거리를 가까운 순으로 늘어놓고 같은 순번끼리.
+	if (R.Teams.Num() >= 2 && R.ObjectivePos.Num() > 0)
+	{
+		TArray<TArray<double>> Sorted;
+		for (int32 T = 0; T < R.Teams.Num(); ++T)
+		{
+			TArray<double>& List = Sorted.AddDefaulted_GetRef();
+			for (const TArray<double>& Row : R.ObjectiveDistance)
+			{
+				List.Add(Row[T]);
+			}
+			List.Sort();
+		}
+		for (int32 K = 0; K < R.ObjectivePos.Num(); ++K)
+		{
+			double Lo = TNumericLimits<double>::Max(), Hi = 0.0;
+			for (const TArray<double>& List : Sorted)
+			{
+				Lo = FMath::Min(Lo, List[K]);
+				Hi = FMath::Max(Hi, List[K]);
+			}
+			if (Lo >= 0.0 && Hi > 1.0)
+			{
+				R.TeamImbalancePercent = FMath::Max(R.TeamImbalancePercent, 100.0 * (Hi - Lo) / Hi);
+			}
+		}
+	}
+
+	// 본진끼리 보이나(선 눈).
+	for (int32 A = 0; A < R.BasePos.Num(); ++A)
+	{
+		for (int32 B = A + 1; B < R.BasePos.Num(); ++B)
+		{
+			if (R.BaseTeam[A] == R.BaseTeam[B])
+			{
+				continue;
+			}
+			const FVector2D Delta = R.BasePos[B] - R.BasePos[A];
+			FVector2D End;
+			if (LBCheck::Ray(R, R.BasePos[A], Delta.GetSafeNormal(), Delta.Size(), End) >= Delta.Size() - R.Cell)
+			{
+				R.bBasesSeeEachOther = true;
+			}
+		}
+	}
+
+	// 경고.
+	if (R.LongestSight > Settings->WarnLongestSight)
+	{
+		R.Warnings.Add(FString::Printf(TEXT("가장 긴 시야선 %.0fm (문턱 %.0fm), 그보다 긴 줄이 지나는 곳 %.0f%% — 저격 띠. 그림의 자홍 빗금이 띠의 넓이다. 한 줄이 아니라 띠라서 기둥 하나로는 옆으로 비켜 간다 — 띠를 가로지르는 벽 · 높은 엄폐"),
+			R.LongestSight, Settings->WarnLongestSight, R.LongLanePercent));
+	}
+	if (R.ExposedPercent > Settings->WarnExposedPercent)
+	{
+		R.Warnings.Add(FString::Printf(TEXT("트인 곳 %.0f%% (문턱 %.0f%%) — 16방향 중 6방향 넘게 %.0fm 넘게 보이는 칸. 그림의 빨간 곳"),
+			R.ExposedPercent, Settings->WarnExposedPercent, Settings->LongSight));
+	}
+	if (R.CoveredPercent < Settings->WarnMinCoverPercent)
+	{
+		R.Warnings.Add(FString::Printf(TEXT("엄폐가 %.0fm 안에 있는 곳 %.0f%% (문턱 %.0f%%) — 교전 중에 기댈 곳이 모자라다"),
+			Settings->CoverReach, R.CoveredPercent, Settings->WarnMinCoverPercent));
+	}
+	if (R.TeamImbalancePercent > Settings->WarnTeamImbalancePercent)
+	{
+		R.Warnings.Add(FString::Printf(TEXT("팀 간 거점 거리 차이 %.0f%% (문턱 %.0f%%) — 한쪽이 먼저 닿는다"),
+			R.TeamImbalancePercent, Settings->WarnTeamImbalancePercent));
+	}
+	if (R.bBasesSeeEachOther)
+	{
+		R.Warnings.Add(TEXT("본진끼리 서로 보인다 — 나오자마자 맞는다(스폰 킬). 사이에 높은 엄폐나 벽"));
+	}
+	return R;
+}
+
+FString FLBReport::ToText() const
+{
+	FString Out;
+	const FString Verdict = Errors.Num() > 0 ? FString::Printf(TEXT("오류 %d"), Errors.Num())
+		: (Warnings.Num() > 0 ? FString::Printf(TEXT("경고 %d"), Warnings.Num()) : FString(TEXT("통과")));
+	Out += FString::Printf(TEXT("[레벨 빌더 검사] %s — %s\n"), *LevelName, *Verdict);
+	Out += FString::Printf(TEXT("  크기 %.0f×%.0fm · 칸 %.2fm · 걸을 수 있는 곳 %.0f%%\n"), W * Cell, H * Cell, Cell, WalkablePercent);
+	Out += FString::Printf(TEXT("  가장 긴 시야선 %.1fm  (%.1f,%.1f) → (%.1f,%.1f) · %.0fm 넘는 줄이 지나는 곳 %.0f%%\n"),
+		LongestSight, LongestFrom.X, LongestFrom.Y, LongestTo.X, LongestTo.Y, LongLaneThreshold, LongLanePercent);
+	Out += FString::Printf(TEXT("  트인 곳 %.0f%% · 엄폐 곁 %.0f%% · 팀 간 거점 거리 차이 %.1f%% · 본진끼리 보임 %s\n"),
+		ExposedPercent, CoveredPercent, TeamImbalancePercent, bBasesSeeEachOther ? TEXT("예") : TEXT("아니오"));
+	if (ObjectiveNames.Num() > 0)
+	{
+		Out += TEXT("  거점까지 걸어서(m):");
+		for (const int32 Team : Teams)
+		{
+			Out += FString::Printf(TEXT("  팀%d"), Team);
+		}
+		Out += TEXT("   트인 정도(0~16)\n");
+		for (int32 O = 0; O < ObjectiveNames.Num(); ++O)
+		{
+			Out += FString::Printf(TEXT("    %-8s"), *ObjectiveNames[O]);
+			for (const double D : ObjectiveDistance[O])
+			{
+				Out += D < 0.0 ? FString(TEXT("    —  ")) : FString::Printf(TEXT(" %6.1f"), D);
+			}
+			Out += FString::Printf(TEXT("   %.1f\n"), ObjectiveExposure[O]);
+		}
+	}
+	for (const FString& Error : Errors)
+	{
+		Out += TEXT("  오류: ") + Error + TEXT("\n");
+	}
+	for (const FString& Warning : Warnings)
+	{
+		Out += TEXT("  경고: ") + Warning + TEXT("\n");
+	}
+	return Out;
+}
+
+bool FLBReport::SavePng(const FString& Path, const TArray<FLBMarker>& Markers) const
+{
+	if (W <= 0 || H <= 0)
+	{
+		return false;
+	}
+	const int32 P = FMath::Clamp(1024 / FMath::Max(W, H), 1, 8);
+	const int32 IW = W * P;
+	const int32 IH = H * P;
+	TArray<FColor> Pixels;
+	Pixels.SetNumUninitialized(IW * IH);
+	auto Put = [&](int32 X, int32 Y, const FColor& C)
+	{
+		if (X >= 0 && Y >= 0 && X < IW && Y < IH)
+		{
+			Pixels[Y * IW + X] = C;
+		}
+	};
+	for (int32 Y = 0; Y < IH; ++Y)
+	{
+		for (int32 X = 0; X < IW; ++X)
+		{
+			const int32 I = Index(X / P, Y / P);
+			FColor C;
+			if (!Walkable[I])
+			{
+				// 막힌 곳은 높이로 — 앉은 눈 아래(낮은 엄폐)는 밝게, 선 눈을 막는 것은 어둡게.
+				const float Hgt = Height[I];
+				C = StandBlock[I] ? FColor(60, 62, 68) : (Hgt >= 1.0f ? FColor(115, 118, 125) : (Hgt > 0.f ? FColor(160, 162, 168) : FColor(40, 40, 44)));
+			}
+			else
+			{
+				// 트인 정도: 초록(숨을 데 많음) → 노랑 → 빨강(사방에서 보임).
+				const float T = FMath::Clamp(Exposure[I] / 8.f, 0.f, 1.f);
+				const FLinearColor Lin = T < 0.5f
+					? FMath::Lerp(FLinearColor(0.22f, 0.58f, 0.27f), FLinearColor(0.85f, 0.78f, 0.25f), T * 2.f)
+					: FMath::Lerp(FLinearColor(0.85f, 0.78f, 0.25f), FLinearColor(0.82f, 0.24f, 0.2f), (T - 0.5f) * 2.f);
+				C = Lin.ToFColor(false);
+				// 엄폐가 먼 곳은 빗금으로 — 색만으로는 "트였다"와 "기댈 데가 없다"가 안 갈린다.
+				if (!Covered[I] && ((X + Y) % 8) == 0)
+				{
+					C = FColor(C.R * 3 / 4, C.G * 3 / 4, C.B * 3 / 4);
+				}
+				// 저격 띠 — 문턱보다 긴 시야선이 지나는 칸에 반대 방향 빗금.
+				if (LongLaneThreshold > 0.0 && MaxSight[I] > LongLaneThreshold && ((X - Y + 4096) % 5) == 0)
+				{
+					C = FColor(230, 60, 230);
+				}
+			}
+			Pixels[Y * IW + X] = C;
+		}
+	}
+	auto ToPix = [&](const FVector2D& World)
+	{
+		return FVector2D((World.X - Origin.X) / Cell * P, (World.Y - Origin.Y) / Cell * P);
+	};
+	auto Line = [&](const FVector2D& A, const FVector2D& B, const FColor& C, int32 Thick)
+	{
+		const FVector2D Pa = ToPix(A), Pb = ToPix(B);
+		const int32 Steps = FMath::Max(1, FMath::CeilToInt((Pb - Pa).Size()));
+		for (int32 S = 0; S <= Steps; ++S)
+		{
+			const FVector2D Q = FMath::Lerp(Pa, Pb, static_cast<double>(S) / Steps);
+			for (int32 Dy = -Thick / 2; Dy <= Thick / 2; ++Dy)
+			{
+				for (int32 Dx = -Thick / 2; Dx <= Thick / 2; ++Dx)
+				{
+					Put(FMath::RoundToInt(Q.X) + Dx, FMath::RoundToInt(Q.Y) + Dy, C);
+				}
+			}
+		}
+	};
+	auto Circle = [&](const FVector2D& Center, double RadiusM, const FColor& C, bool bFill)
+	{
+		const FVector2D Pc = ToPix(Center);
+		const double Rp = FMath::Max(2.0, RadiusM / Cell * P);
+		for (int32 Dy = -FMath::CeilToInt(Rp); Dy <= FMath::CeilToInt(Rp); ++Dy)
+		{
+			for (int32 Dx = -FMath::CeilToInt(Rp); Dx <= FMath::CeilToInt(Rp); ++Dx)
+			{
+				const double D = FMath::Sqrt(static_cast<double>(Dx * Dx + Dy * Dy));
+				if (bFill ? D <= Rp : (D <= Rp && D >= Rp - 2.0))
+				{
+					Put(FMath::RoundToInt(Pc.X) + Dx, FMath::RoundToInt(Pc.Y) + Dy, C);
+				}
+			}
+		}
+	};
+
+	// 본진 → 거점 최단 길(팀 색). 거리 값을 따라 내려간다.
+	for (int32 T = 0; T < Teams.Num(); ++T)
+	{
+		const TArray<float>& Dist = TeamDistance[T];
+		const FColor Color = LBCheck::TeamColor(Teams[T]);
+		for (const FVector2D& Objective : ObjectivePos)
+		{
+			FIntPoint C = ToCell(Objective);
+			if (!InBounds(C.X, C.Y) || Dist[Index(C.X, C.Y)] < 0.f)
+			{
+				continue;
+			}
+			for (int32 Guard = 0; Guard < W * H && Dist[Index(C.X, C.Y)] > 0.f; ++Guard)
+			{
+				FIntPoint Best = C;
+				float BestD = Dist[Index(C.X, C.Y)];
+				for (int32 Dy = -1; Dy <= 1; ++Dy)
+				{
+					for (int32 Dx = -1; Dx <= 1; ++Dx)
+					{
+						const int32 Nx = C.X + Dx, Ny = C.Y + Dy;
+						if (InBounds(Nx, Ny) && Dist[Index(Nx, Ny)] >= 0.f && Dist[Index(Nx, Ny)] < BestD)
+						{
+							BestD = Dist[Index(Nx, Ny)];
+							Best = FIntPoint(Nx, Ny);
+						}
+					}
+				}
+				if (Best == C)
+				{
+					break;
+				}
+				Line(ToWorld(C.X, C.Y), ToWorld(Best.X, Best.Y), Color, FMath::Max(1, P / 2));
+				C = Best;
+			}
+		}
+	}
+	for (int32 O = 0; O < ObjectivePos.Num(); ++O)
+	{
+		Circle(ObjectivePos[O], ObjectiveRadius[O], FColor::White, false);
+		Circle(ObjectivePos[O], Cell * 1.5, FColor::White, true);
+	}
+	for (int32 B = 0; B < BasePos.Num(); ++B)
+	{
+		Circle(BasePos[B], 1.5, LBCheck::TeamColor(BaseTeam[B]), true);
+	}
+	// 가장 긴 시야선(자홍).
+	Line(LongestFrom, LongestTo, FColor(230, 60, 230), FMath::Max(1, P / 2));
+	// 게임이 얹는 것(킬 자리 등) — 선을 먼저, 점을 위에.
+	for (const FLBMarker& Marker : Markers)
+	{
+		if (Marker.bLine)
+		{
+			Line(Marker.From, Marker.Pos, Marker.LineColor, 1);
+		}
+	}
+	for (const FLBMarker& Marker : Markers)
+	{
+		Circle(Marker.Pos, Marker.Radius, Marker.Color, true);
+	}
+
+	IImageWrapperModule& Wrappers = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	const TSharedPtr<IImageWrapper> Png = Wrappers.CreateImageWrapper(EImageFormat::PNG);
+	if (!Png.IsValid() || !Png->SetRaw(Pixels.GetData(), Pixels.Num() * sizeof(FColor), IW, IH, ERGBFormat::BGRA, 8))
+	{
+		return false;
+	}
+	const TArray64<uint8>& Compressed = Png->GetCompressed();
+	return FFileHelper::SaveArrayToFile(Compressed, *Path);
+}
+
+bool FLevelBuilderAnalysis::CheckSpecFile(const FString& SpecName, FLBReport& OutReport, FString& OutReportPath, FString& OutPngPath)
+{
+	FString Text, Path;
+	if (!ALevelBuilderInstance::LoadSpecText(SpecName, Text, Path))
+	{
+		OutReport = FLBReport();
+		OutReport.LevelName = SpecName;
+		OutReport.Errors.Add(FString::Printf(TEXT("스펙 파일이 없다: %s"), *Path));
+		return false;
+	}
+	FLBLevelSpec Spec;
+	TArray<FString> ParseErrors;
+	FLevelBuilderParser::Parse(Text, Spec, ParseErrors);
+	if (Spec.Name.IsEmpty())
+	{
+		Spec.Name = FPaths::GetBaseFilename(Path);
+	}
+	OutReport = Run(Spec, ParseErrors);
+
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	const FString Dir = FPaths::Combine(FPaths::ProjectDir(), Settings->ReportDirectory);
+	const FString Base = FPaths::GetBaseFilename(Path);
+	OutReportPath = FPaths::Combine(Dir, Base + TEXT("_check.txt"));
+	OutPngPath = FPaths::Combine(Dir, Base + TEXT("_map.png"));
+	FFileHelper::SaveStringToFile(OutReport.ToText(), *OutReportPath, FFileHelper::EEncodingOptions::ForceUTF8);
+	OutReport.SavePng(OutPngPath);
+	return OutReport.Errors.Num() == 0;
+}

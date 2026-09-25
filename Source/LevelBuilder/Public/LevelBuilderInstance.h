@@ -1,0 +1,74 @@
+// Level Builder
+
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "LevelBuilderSpec.h"
+#include "LevelBuilderInstance.generated.h"
+
+class UInstancedStaticMeshComponent;
+
+/**
+ * **스펙 한 장을 세운 것.** 레벨에 놓고 `Spec Name`을 적으면 에디터에서 바로 블록아웃이 서고, 판 중에는 서버가 세워 복제한다.
+ *
+ * 블록아웃은 **층마다 인스턴스 메쉬 하나**다(바닥 · 울타리/벽 · 덩어리 · 낮은 엄폐 · 높은 엄폐 · 판) — 상자가 수백 개여도 그리기는
+ * 여섯 번이다. 저사양이 목표인 게임에서 블록아웃이 프레임을 먹으면 검사가 거짓말을 한다.
+ *
+ * 멀티: **복제하는 것은 스펙 글자뿐**(`SpecText`). 손님은 같은 글자로 같은 벽을 세운다 — 위치 수백 개를 보내지 않는다. 본진 ·
+ * 거점 같은 게임 액터는 서버만 세운다(제 복제는 그 액터 몫).
+ */
+UCLASS(meta = (DisplayName = "Level Builder Instance"))
+class LEVELBUILDER_API ALevelBuilderInstance : public AActor
+{
+	GENERATED_BODY()
+
+public:
+	ALevelBuilderInstance();
+
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+	virtual void OnConstruction(const FTransform& Transform) override;
+	virtual void BeginPlay() override;
+
+	/** 서버: 스펙 파일(`<Spec Directory>/<이름>.lvl`)을 읽어 세운다. 게임 액터까지 **지금** 세운다 — 게임 모드의 `InitGame`에서 불러야 본진이 첫 배치에 잡힌다. */
+	static ALevelBuilderInstance* SpawnFromSpec(UWorld* World, const FString& SpecName, FString& OutError);
+
+	/** 파일을 찾아 읽는다. 이름만 주면 설정 폴더, 경로면 그대로. */
+	static bool LoadSpecText(const FString& SpecName, FString& OutText, FString& OutPath);
+
+	/** 에디터: 이 이름의 스펙을 세운다. 파일을 고친 뒤 `LB.Reload`로 다시. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level Builder")
+	FString SpecName;
+
+	/** 에디터: 게임 액터(본진 · 거점)도 판이 시작할 때 세운다. 끄면 블록아웃만 — 게임 액터를 손으로 놓은 레벨. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level Builder")
+	bool bSpawnGameplayActors = true;
+
+	UFUNCTION(CallInEditor, Category = "Level Builder")
+	void Reload();
+
+	const FLBLevelSpec& GetSpec() const { return Spec; }
+	const TArray<FString>& GetErrors() const { return Errors; }
+
+private:
+	/** 서버가 채우고 손님에게 간다. */
+	UPROPERTY(ReplicatedUsing = OnRep_SpecText)
+	FString SpecText;
+
+	UFUNCTION()
+	void OnRep_SpecText();
+
+	void ApplySpecText(const FString& Text);
+	void BuildGeometry();
+	void SpawnGameplayActors();
+
+	UPROPERTY(VisibleAnywhere, Category = "Level Builder")
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> BlockLayers;
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<AActor>> SpawnedActors;
+
+	FLBLevelSpec Spec;
+	TArray<FString> Errors;
+	bool bGameplaySpawned = false;
+};
