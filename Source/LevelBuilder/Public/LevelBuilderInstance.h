@@ -65,6 +65,15 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Level Builder")
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> BlockLayers;
 
+	/** 머티리얼을 따로 받은 물건들의 층(`층:머티리얼`마다 하나). 스펙에서 다시 지어지므로 저장하지 않는다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> MaterialLayers;
+	TArray<FString> MaterialLayerKeys;
+
+	/** 층 부품 하나를 메쉬 · 충돌 · 머티리얼로 맞춘다. */
+	void ConfigureLayer(UInstancedStaticMeshComponent* Component, int32 Layer, FName MaterialName);
+	UInstancedStaticMeshComponent* GetMaterialLayer(int32 Layer, FName MaterialName);
+
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> SpawnedActors;
 

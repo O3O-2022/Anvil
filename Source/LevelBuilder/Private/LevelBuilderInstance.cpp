@@ -319,43 +319,76 @@ void ALevelBuilderInstance::ApplySpecText(const FString& Text)
 	BuildGeometry();
 }
 
-void ALevelBuilderInstance::BuildGeometry()
+void ALevelBuilderInstance::ConfigureLayer(UInstancedStaticMeshComponent* Component, int32 Layer, FName MaterialName)
 {
 	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
-	UStaticMesh* Mesh = Settings->BlockMesh.LoadSynchronous();
-	UMaterialInterface* Material = Settings->BlockMaterial.LoadSynchronous();
-	TArray<ECollisionChannel> ExtraChannels;
+	Component->ClearInstances();
+	Component->SetStaticMesh(Settings->BlockMesh.LoadSynchronous());
+	Component->SetCollisionProfileName(Settings->CollisionProfile);
 	for (const FName& Name : Settings->ExtraBlockChannels)
 	{
 		ECollisionChannel Channel;
 		if (LBBuild::FindChannel(Name, Channel))
 		{
-			ExtraChannels.Add(Channel);
-		}
-	}
-
-	for (int32 Layer = 0; Layer < BlockLayers.Num(); ++Layer)
-	{
-		UInstancedStaticMeshComponent* Component = BlockLayers[Layer];
-		if (!Component)
-		{
-			continue;
-		}
-		Component->ClearInstances();
-		Component->SetStaticMesh(Mesh);
-		Component->SetCollisionProfileName(Settings->CollisionProfile);
-		for (const ECollisionChannel Channel : ExtraChannels)
-		{
 			Component->SetCollisionResponseToChannel(Channel, ECR_Block);
 		}
-		if (Material)
+	}
+	// 이름표의 머티리얼이 있으면 그것을 그대로(그리드 머티리얼은 제 색이 있다), 없으면 기본 재질에 층 회색.
+	if (UMaterialInterface* Named = Settings->FindMaterial(MaterialName))
+	{
+		Component->SetMaterial(0, Named);
+		return;
+	}
+	if (!MaterialName.IsNone())
+	{
+		Errors.AddUnique(FString::Printf(TEXT("머티리얼 이름표에 `%s`가 없다(설정 Materials) — 회색으로 세운다"), *MaterialName.ToString()));
+	}
+	if (UMaterialInterface* Material = Settings->BlockMaterial.LoadSynchronous())
+	{
+		Component->SetMaterial(0, Material);
+		if (UMaterialInstanceDynamic* Dynamic = Component->CreateAndSetMaterialInstanceDynamic(0))
 		{
-			Component->SetMaterial(0, Material);
-			if (UMaterialInstanceDynamic* Dynamic = Component->CreateAndSetMaterialInstanceDynamic(0))
-			{
-				const float Grey = LBBuild::LayerGrey[Layer];
-				Dynamic->SetVectorParameterValue(Settings->ColorParameter, FLinearColor(Grey, Grey, Grey * 1.05f));
-			}
+			const float Grey = LBBuild::LayerGrey[FMath::Clamp(Layer, 0, LBBuild::Count - 1)];
+			Dynamic->SetVectorParameterValue(Settings->ColorParameter, FLinearColor(Grey, Grey, Grey * 1.05f));
+		}
+	}
+}
+
+UInstancedStaticMeshComponent* ALevelBuilderInstance::GetMaterialLayer(int32 Layer, FName MaterialName)
+{
+	const FString Key = FString::Printf(TEXT("%d:%s"), Layer, *MaterialName.ToString());
+	const int32 Found = MaterialLayerKeys.IndexOfByKey(Key);
+	if (Found != INDEX_NONE && MaterialLayers.IsValidIndex(Found) && MaterialLayers[Found])
+	{
+		return MaterialLayers[Found];
+	}
+	// 머티리얼마다 층 하나 — 인스턴스 메쉬는 부품 하나에 머티리얼 하나라서.
+	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("LB_%s_%d"), *MaterialName.ToString(), Layer), RF_Transient);
+	Component->SetupAttachment(GetRootComponent());
+	Component->SetMobility(EComponentMobility::Movable);
+	Component->RegisterComponent();
+	ConfigureLayer(Component, Layer, MaterialName);
+	MaterialLayers.Add(Component);
+	MaterialLayerKeys.Add(Key);
+	return Component;
+}
+
+void ALevelBuilderInstance::BuildGeometry()
+{
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	auto LayerDefault = [Settings](int32 Layer) { return Settings->LayerMaterials.IsValidIndex(Layer) ? Settings->LayerMaterials[Layer] : NAME_None; };
+	for (int32 Layer = 0; Layer < BlockLayers.Num(); ++Layer)
+	{
+		if (BlockLayers[Layer])
+		{
+			ConfigureLayer(BlockLayers[Layer], Layer, Layer == LBBuild::Floor && !Spec.FloorMaterial.IsNone() ? Spec.FloorMaterial : LayerDefault(Layer));
+		}
+	}
+	for (UInstancedStaticMeshComponent* Component : MaterialLayers)
+	{
+		if (Component)
+		{
+			Component->ClearInstances();
 		}
 	}
 	if (Spec.Shapes.Num() == 0 && Spec.Name.IsEmpty())
@@ -374,17 +407,22 @@ void ALevelBuilderInstance::BuildGeometry()
 	for (const FLBShape& Shape : Spec.Shapes)
 	{
 		const int32 Layer = LBBuild::LayerOf(Shape.Kind);
-		if (BlockLayers.IsValidIndex(Layer))
+		if (!BlockLayers.IsValidIndex(Layer))
 		{
-			BlockLayers[Layer]->AddInstance(LBBuild::BoxTransform(Shape));
+			continue;
 		}
+		UInstancedStaticMeshComponent* Target = Shape.Material.IsNone() || Shape.Material == LayerDefault(Layer)
+			? BlockLayers[Layer].Get() : GetMaterialLayer(Layer, Shape.Material);
+		Target->AddInstance(LBBuild::BoxTransform(Shape));
 	}
 	/**
 	 * **내비에 다시 알린다.** 층은 비어 있을 때(생성 직후) 내비 옥트리에 등록되는데, 경계가 비어 있어 **무시된다**
 	 * (`FNavigationOctree::AddNode: Empty bounds`). 인스턴스를 다 넣은 뒤 다시 알리지 않으면 벽이 내비메시를 안 깎아
 	 * AI가 벽을 통과하는 길을 받는다.
 	 */
-	for (UInstancedStaticMeshComponent* Component : BlockLayers)
+	TArray<UInstancedStaticMeshComponent*> AllLayers(BlockLayers);
+	AllLayers.Append(MaterialLayers);
+	for (UInstancedStaticMeshComponent* Component : AllLayers)
 	{
 		if (Component && Component->IsRegistered())
 		{

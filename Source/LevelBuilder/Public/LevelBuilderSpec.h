@@ -20,6 +20,10 @@
  * Wall at(0,10) size(20,0.4,4) rot(30)
  * Platform at(10,5) size(6,6) z(3)
  * Actor Crate at(4,4) bSomething=true
+ * Building at(20,0) size(12,9) floors(3) door=sw mat=Rock     # 층 · 계단 · 창 · 칸막이 · 지붕까지 펼친다
+ * Tower at(-20,10) size(10,10) floors(8)                      # 고층 — Building과 같고 층 기본값만 8
+ * Mounted at(20,-3) rot(90) floor(2)                          # 거치형 무기(설정 Kinds의 Mounted) — 2층 바닥에
+ * Block at(0,0) size(4,4,2) mat=Metal                         # 그리드 머티리얼(설정 Materials의 이름)
  * ```
  *
  * `mirror=x`면 한쪽만 적어도 반대쪽이 선다(본진 팀도 뒤집힌다) — **대칭이 구조로 보장된다.** 가운데(대칭축 위)에 놓인 것은
@@ -62,6 +66,8 @@ struct LEVELBUILDER_API FLBShape
 	bool bNoMirror = false;
 	FString MirrorName;
 	int32 MirrorTeam = INDEX_NONE;
+	/** 그리드 머티리얼 이름(`mat=Metal` — 설정의 `Materials`). 비우면 그 층의 기본값. */
+	FName Material;
 	/** 그 밖의 `이름=값` — 게임 액터의 속성에 그대로 넣는다. */
 	TMap<FString, FString> Props;
 	/** 스펙의 몇째 줄(오류 · 검사 보고용). 대칭으로 생긴 것은 원본 줄. */
@@ -83,6 +89,8 @@ struct LEVELBUILDER_API FLBLevelSpec
 	double WallHeight = 0.0;
 	double WallThickness = 0.4;
 	bool bFloor = true;
+	/** 바닥 머티리얼 이름(`Level … floor=Grass`). 비우면 설정의 바닥 기본값. */
+	FName FloorMaterial;
 	/** `x` · `y` · `point` · 빈칸. */
 	FString Mirror;
 	/** 대칭 · 울타리까지 펼친 물건 전부. */

@@ -49,6 +49,19 @@ struct LEVELBUILDER_API FLBKindMapping
 };
 
 /** 프로젝트 설정 → Plugins → Level Builder. */
+/** 스펙에서 부르는 머티리얼 이름(`mat=Metal`) → 머티리얼. */
+USTRUCT(BlueprintType)
+struct LEVELBUILDER_API FLBMaterialAlias
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Name;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	TSoftObjectPtr<UMaterialInterface> Material;
+};
+
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Level Builder"))
 class LEVELBUILDER_API ULevelBuilderSettings : public UDeveloperSettings
 {
@@ -76,6 +89,23 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
 	TSoftObjectPtr<UMaterialInterface> BlockMaterial;
+
+	/**
+	 * **머티리얼 이름표**(`mat=Metal` · `floor=Grass`). 블록아웃 그리드 머티리얼을 이름으로 부른다 — 스펙에 에셋 경로를 적으면
+	 * 길고, 경로가 바뀔 때 스펙을 다 고쳐야 한다.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
+	TArray<FLBMaterialAlias> Materials;
+
+	/**
+	 * 층마다 기본 머티리얼 이름(바닥 · 벽 · 덩어리 · 낮은 엄폐 · 높은 엄폐 · 판 순). 비었거나 이름표에 없으면 `BlockMaterial`에
+	 * 층 회색을 넣는다(예전 모양).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
+	TArray<FName> LayerMaterials;
+
+	/** 이름표에서 찾는다. 없으면 nullptr. */
+	UMaterialInterface* FindMaterial(FName Name) const;
 
 	/** 층마다 색을 넣을 머티리얼 벡터 파라미터(엔진 기본 재질은 `Color`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")

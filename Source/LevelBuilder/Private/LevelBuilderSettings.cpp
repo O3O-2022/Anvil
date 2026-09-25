@@ -16,3 +16,19 @@ const FLBKindMapping* ULevelBuilderSettings::FindKind(FName Kind) const
 {
 	return Kinds.FindByPredicate([Kind](const FLBKindMapping& Mapping) { return Mapping.Kind == Kind; });
 }
+
+UMaterialInterface* ULevelBuilderSettings::FindMaterial(FName Name) const
+{
+	if (Name.IsNone())
+	{
+		return nullptr;
+	}
+	for (const FLBMaterialAlias& Alias : Materials)
+	{
+		if (Alias.Name == Name)
+		{
+			return Alias.Material.LoadSynchronous();
+		}
+	}
+	return nullptr;
+}

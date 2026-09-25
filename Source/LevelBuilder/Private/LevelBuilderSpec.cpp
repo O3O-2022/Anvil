@@ -113,6 +113,218 @@ namespace LBParse
 	}
 }
 
+namespace LBBuilding
+{
+	/** 건물 한 채의 약속. 길이는 미터. */
+	struct FParams
+	{
+		int32 Floors = 2;
+		double FloorHeight = 3.5;
+		FString Doors = TEXT("s");
+		bool bWindows = true;
+		bool bRoof = true;
+		FName WallMaterial;
+		FName FloorMaterial = TEXT("Wood");
+		FName StairMaterial = TEXT("Metal");
+		FName RoofMaterial = TEXT("Rock");
+	};
+
+	constexpr double Wall = 0.3;
+	constexpr double Slab = 0.25;
+	constexpr double StepRise = 0.25;
+	constexpr double StepRun = 0.3;
+	constexpr double LaneWidth = 1.2;
+
+	struct FOpening
+	{
+		double At = 0.0;
+		double Width = 0.0;
+		double Bottom = 0.0;
+		double Top = 0.0;
+	};
+
+	/**
+	 * **건물을 상자들로 펼친다.** 바깥벽(문 · 창 구멍), 층 바닥(계단 구멍), 계단(한 단 25cm — 병사 · AI가 그대로 오른다), 칸막이
+	 * (문 있는), 지붕. 대칭 · 검사 · 내비메시가 새 규칙 없이 그대로 돈다 — 전부 기존 종류(벽 · 덩어리 · 판)라서.
+	 *
+	 * 계단은 **꺾어 오른다**(짝수 층은 동쪽으로, 홀수 층은 서쪽으로, 두 줄) — 같은 자리에 곧게 쌓으면 윗층 계단이 아랫층 계단
+	 * 머리 위를 막아 올라오다 부딪혔다. 건물 북쪽 벽을 따라 두 줄 계단이 있고, 남쪽은 방이다.
+	 */
+	void Expand(const FLBShape& Root, const FParams& P, TArray<FLBShape>& Out, TArray<FString>& Warnings)
+	{
+		const double W = Root.Size.X;
+		const double D = Root.Size.Y;
+		const double H = P.FloorHeight;
+		const FRotator Rot(0.0, Root.Yaw, 0.0);
+		auto Emit = [&](ELBShapeKind Kind, double X, double Y, double SX, double SY, double Z, double SZ, FName Material)
+		{
+			if (SX < 0.05 || SY < 0.05 || SZ < 0.02)
+			{
+				return;
+			}
+			FLBShape Piece = Root;
+			Piece.Kind = Kind;
+			Piece.ActorKind = NAME_None;
+			Piece.Name.Reset();
+			Piece.Props.Reset();
+			const FVector World = Rot.RotateVector(FVector(X, Y, 0.0));
+			Piece.Center = Root.Center + FVector2D(World.X, World.Y);
+			Piece.Size = FVector(SX, SY, SZ);
+			Piece.Z = Root.Z + Z;
+			Piece.Yaw = Root.Yaw;
+			Piece.bHasYaw = true;
+			Piece.Material = Material;
+			Out.Add(Piece);
+		};
+
+		const int32 Steps = FMath::CeilToInt(H / StepRise);
+		const double Rise = H / Steps;
+		const double Run = Steps * StepRun;
+		const double InnerW = W - 2.0 * Wall;
+		const double InnerD = D - 2.0 * Wall;
+		// 계단 두 줄 + 위아래 층계참(1.2m씩)이 들어가야 한다.
+		const bool bStairs = P.Floors > 1 && InnerW >= Run + 2.4 && InnerD >= 2.0 * LaneWidth + 1.5;
+		int32 Floors = P.Floors;
+		if (P.Floors > 1 && !bStairs)
+		{
+			Warnings.Add(FString::Printf(TEXT("%d째 줄: 건물이 좁아 계단(%.1fm 길이 + 층계참)이 안 들어간다 — 1층으로 세운다"), Root.Line, Run));
+			Floors = 1;
+		}
+		const double X0 = -InnerW * 0.5 + 1.2;          // 서쪽 층계참 끝
+		const double X1 = X0 + Run;                      // 동쪽 끝
+		const double LaneA = InnerD * 0.5 - LaneWidth * 0.5;             // 북쪽 벽에 붙은 줄
+		const double LaneB = LaneA - LaneWidth;                           // 그 남쪽 줄
+		const double HallSouth = LaneB - LaneWidth * 0.5;                 // 계단 복도의 남쪽 끝
+
+		for (int32 Floor = 0; Floor < Floors; ++Floor)
+		{
+			const double Z0 = Floor * H;
+
+			// ---- 바깥벽 넷(남북은 폭 전체, 동서는 그 사이)
+			struct FSide
+			{
+				TCHAR Name;
+				bool bAlongX;
+				double Fixed;
+				double Length;
+			};
+			const FSide Sides[4] = {
+				{ TEXT('s'), true, -D * 0.5 + Wall * 0.5, W },
+				{ TEXT('n'), true, D * 0.5 - Wall * 0.5, W },
+				{ TEXT('w'), false, -W * 0.5 + Wall * 0.5, InnerD },
+				{ TEXT('e'), false, W * 0.5 - Wall * 0.5, InnerD },
+			};
+			for (const FSide& Side : Sides)
+			{
+				TArray<FOpening> Openings;
+				const bool bDoor = Floor == 0 && P.Doors.Contains(FString::Chr(Side.Name));
+				if (bDoor)
+				{
+					Openings.Add({ 0.0, 1.4, 0.0, 2.3 });
+				}
+				// 북벽 1층 이상은 계단이 붙어 있어 창을 내지 않는다(계단 위에서 밖이 훤히 보이면 계단이 저격 자리가 된다).
+				if (P.bWindows && !(Side.Name == TEXT('n') && bStairs))
+				{
+					const int32 Count = FMath::Max(0, FMath::FloorToInt((Side.Length - 2.0) / 3.5));
+					for (int32 i = 0; i < Count; ++i)
+					{
+						const double At = -Side.Length * 0.5 + (i + 1) * Side.Length / (Count + 1);
+						if (!bDoor || FMath::Abs(At) > 1.6)
+						{
+							Openings.Add({ At, 1.2, 1.0, 2.1 });
+						}
+					}
+				}
+				Openings.Sort([](const FOpening& A, const FOpening& B) { return A.At < B.At; });
+				double Cursor = -Side.Length * 0.5;
+				auto Piece = [&](double From, double To, double Bottom, double Top)
+				{
+					const double Mid = (From + To) * 0.5;
+					const double Len = To - From;
+					if (Side.bAlongX)
+					{
+						Emit(ELBShapeKind::Wall, Mid, Side.Fixed, Len, Wall, Z0 + Bottom, Top - Bottom, P.WallMaterial);
+					}
+					else
+					{
+						Emit(ELBShapeKind::Wall, Side.Fixed, Mid, Wall, Len, Z0 + Bottom, Top - Bottom, P.WallMaterial);
+					}
+				};
+				for (const FOpening& O : Openings)
+				{
+					Piece(Cursor, O.At - O.Width * 0.5, 0.0, H);
+					Piece(O.At - O.Width * 0.5, O.At + O.Width * 0.5, 0.0, O.Bottom);
+					Piece(O.At - O.Width * 0.5, O.At + O.Width * 0.5, O.Top, H);
+					Cursor = O.At + O.Width * 0.5;
+				}
+				Piece(Cursor, Side.Length * 0.5, 0.0, H);
+			}
+
+			// ---- 칸막이: 계단 복도와 방 사이(문 둘), 넓으면 방을 동서로 한 번 더(문 하나)
+			if (bStairs)
+			{
+				const double Y = HallSouth - Wall * 0.5;
+				const double DoorA = -InnerW * 0.25;
+				const double DoorB = InnerW * 0.25;
+				auto Partition = [&](double From, double To) { Emit(ELBShapeKind::Wall, (From + To) * 0.5, Y, To - From, Wall, Z0, H, P.WallMaterial); };
+				auto Lintel = [&](double At) { Emit(ELBShapeKind::Wall, At, Y, 1.2, Wall, Z0 + 2.3, H - 2.3, P.WallMaterial); };
+				Partition(-InnerW * 0.5, DoorA - 0.6);
+				Lintel(DoorA);
+				Partition(DoorA + 0.6, DoorB - 0.6);
+				Lintel(DoorB);
+				Partition(DoorB + 0.6, InnerW * 0.5);
+				const double RoomDepth = (HallSouth - Wall) - (-InnerD * 0.5);
+				if (InnerW >= 12.0 && RoomDepth >= 4.0)
+				{
+					const double RoomMid = (-InnerD * 0.5 + HallSouth - Wall) * 0.5;
+					const double Top = HallSouth - Wall;
+					const double Bottom = -InnerD * 0.5;
+					Emit(ELBShapeKind::Wall, 0.0, (Bottom + RoomMid - 0.6) * 0.5, Wall, RoomMid - 0.6 - Bottom, Z0, H, P.WallMaterial);
+					Emit(ELBShapeKind::Wall, 0.0, (RoomMid + 0.6 + Top) * 0.5, Wall, Top - RoomMid - 0.6, Z0, H, P.WallMaterial);
+					Emit(ELBShapeKind::Wall, 0.0, RoomMid, Wall, 1.2, Z0 + 2.3, H - 2.3, P.WallMaterial);
+				}
+			}
+
+			// ---- 계단: 짝수 층은 A줄 동쪽으로, 홀수 층은 B줄 서쪽으로
+			if (bStairs && Floor < Floors - 1)
+			{
+				const bool bEast = Floor % 2 == 0;
+				const double Lane = bEast ? LaneA : LaneB;
+				for (int32 Step = 0; Step < Steps; ++Step)
+				{
+					const double X = bEast ? X0 + (Step + 0.5) * StepRun : X1 - (Step + 0.5) * StepRun;
+					Emit(ELBShapeKind::Block, X, Lane, StepRun, LaneWidth, Z0, (Step + 1) * Rise, P.StairMaterial);
+				}
+			}
+
+			// ---- 윗층 바닥(이번 층 계단이 도착하는 줄은 구멍)
+			if (Floor < Floors - 1)
+			{
+				const double Top = Z0 + H - Slab;
+				const double HoleLane = Floor % 2 == 0 ? LaneA : LaneB;
+				const double HoleS = HoleLane - LaneWidth * 0.5;
+				const double HoleN = HoleLane + LaneWidth * 0.5;
+				const double Left = -InnerW * 0.5, Right = InnerW * 0.5, South = -InnerD * 0.5, North = InnerD * 0.5;
+				if (bStairs)
+				{
+					Emit(ELBShapeKind::Platform, 0.0, (South + HoleS) * 0.5, InnerW, HoleS - South, Top, Slab, P.FloorMaterial);
+					Emit(ELBShapeKind::Platform, 0.0, (HoleN + North) * 0.5, InnerW, North - HoleN, Top, Slab, P.FloorMaterial);
+					Emit(ELBShapeKind::Platform, (Left + X0) * 0.5, HoleLane, X0 - Left, LaneWidth, Top, Slab, P.FloorMaterial);
+					Emit(ELBShapeKind::Platform, (X1 + Right) * 0.5, HoleLane, Right - X1, LaneWidth, Top, Slab, P.FloorMaterial);
+				}
+				else
+				{
+					Emit(ELBShapeKind::Platform, 0.0, 0.0, InnerW, InnerD, Top, Slab, P.FloorMaterial);
+				}
+			}
+		}
+		if (P.bRoof)
+		{
+			Emit(ELBShapeKind::Platform, 0.0, 0.0, W, D, Floors * H, 0.3, P.RoofMaterial);
+		}
+	}
+}
+
 int32 FLBLevelSpec::CountActors(FName Kind) const
 {
 	int32 Count = 0;
@@ -193,6 +405,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 						Out.Mirror.Reset();
 					}
 				}
+				else if (Tokens[T].StartsWith(TEXT("floor="), ESearchCase::IgnoreCase))
+				{
+					Out.FloorMaterial = FName(*Tokens[T].RightChop(6));
+				}
 				else if (Tokens[T].ToLower() == TEXT("nofloor"))
 				{
 					Out.bFloor = false;
@@ -208,6 +424,8 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		FLBShape Shape;
 		Shape.Line = LineNo;
 		bool bHasSize = false;
+		bool bBuilding = false;
+		LBBuilding::FParams Building;
 		if (Kind == TEXT("wall"))
 		{
 			Shape.Kind = ELBShapeKind::Wall;
@@ -228,6 +446,21 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Kind = ELBShapeKind::Platform;
 			Shape.Size = FVector(4.0, 4.0, 0.3);
 		}
+		else if (Kind == TEXT("building") || Kind == TEXT("tower"))
+		{
+			// 펼치기 전의 뿌리 — 크기 · 자리 · 회전만 쓴다. 아래의 `bBuilding`이 펼친다.
+			Shape.Kind = ELBShapeKind::Block;
+			Shape.Size = FVector(10.0, 8.0, 3.5);
+			bBuilding = true;
+			Building.Floors = Kind == TEXT("tower") ? 8 : 2;
+		}
+		else if (Kind == TEXT("mounted"))
+		{
+			// 거치형 무기 — 설정 Kinds의 `Mounted`. 건물 위층에 두려면 `floor(n)`.
+			Shape.Kind = ELBShapeKind::Actor;
+			Shape.ActorKind = TEXT("Mounted");
+			Shape.Size = FVector::ZeroVector;
+		}
 		else if (Kind == TEXT("base") || Kind == TEXT("objective") || Kind == TEXT("actor"))
 		{
 			Shape.Kind = ELBShapeKind::Actor;
@@ -237,7 +470,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		}
 		else
 		{
-			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Base · Objective · Actor)"), *Tokens[0]));
+			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor)"), *Tokens[0]));
 			continue;
 		}
 
@@ -284,6 +517,19 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Shape.Radius = FMath::Max(0.1, Nums[0]);
 				}
+				else if (Key == TEXT("floors"))
+				{
+					Building.Floors = FMath::Clamp(FMath::RoundToInt(Nums[0]), 1, 40);
+				}
+				else if (Key == TEXT("floorh") || Key == TEXT("floorheight"))
+				{
+					Building.FloorHeight = FMath::Clamp(Nums[0], 2.6, 8.0);
+				}
+				else if (Key == TEXT("floor"))
+				{
+					// 건물 n층 바닥 높이(층 높이 3.5m 기준) — 거치형 무기 · 게임 액터를 위층에 둘 때.
+					Shape.Z = FMath::Max(0.0, Nums[0]) * Building.FloorHeight;
+				}
 				else
 				{
 					Error(FString::Printf(TEXT("모르는 `%s(…)`"), *Key));
@@ -311,6 +557,32 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				else if (Lower == TEXT("mirrorteam"))
 				{
 					Shape.MirrorTeam = FCString::Atoi(*Value);
+				}
+				else if (Lower == TEXT("mat") || Lower == TEXT("material"))
+				{
+					Shape.Material = FName(*Value);
+					Building.WallMaterial = Shape.Material;
+				}
+				else if (bBuilding && Lower == TEXT("door"))
+				{
+					Building.Doors = Value.ToLower() == TEXT("none") ? FString() : Value.ToLower();
+				}
+				else if (bBuilding && (Lower == TEXT("windows") || Lower == TEXT("roof")))
+				{
+					const bool bOn = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
+					(Lower == TEXT("windows") ? Building.bWindows : Building.bRoof) = bOn;
+				}
+				else if (bBuilding && Lower == TEXT("floormat"))
+				{
+					Building.FloorMaterial = FName(*Value);
+				}
+				else if (bBuilding && Lower == TEXT("stairmat"))
+				{
+					Building.StairMaterial = FName(*Value);
+				}
+				else if (bBuilding && Lower == TEXT("roofmat"))
+				{
+					Building.RoofMaterial = FName(*Value);
 				}
 				else
 				{
@@ -354,7 +626,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Error(TEXT("`Actor` 뒤에 종류 이름이 없다(설정의 Kinds에 적은 이름)"));
 			continue;
 		}
-		if ((Shape.Kind == ELBShapeKind::Wall || Shape.Kind == ELBShapeKind::Block || Shape.Kind == ELBShapeKind::Platform) && !bHasSize)
+		if (!bBuilding && (Shape.Kind == ELBShapeKind::Wall || Shape.Kind == ELBShapeKind::Block || Shape.Kind == ELBShapeKind::Platform) && !bHasSize)
 		{
 			Error(TEXT("크기(`size(가로,세로[,높이])`)가 없다 — 기본 크기로 세운다"));
 		}
@@ -362,6 +634,15 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		if (Shape.Kind == ELBShapeKind::Actor && Shape.ActorKind == TEXT("Base") && !Shape.bHasYaw && !Shape.Center.IsNearlyZero())
 		{
 			Shape.Yaw = FMath::RadiansToDegrees(FMath::Atan2(-Shape.Center.Y, -Shape.Center.X));
+		}
+		if (bBuilding)
+		{
+			if (!bHasSize)
+			{
+				Error(TEXT("건물 크기(`size(가로,세로)`)가 없다 — 10×8m로 세운다"));
+			}
+			LBBuilding::Expand(Shape, Building, Authored, OutErrors);
+			continue;
 		}
 		Authored.Add(Shape);
 	}
