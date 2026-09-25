@@ -123,6 +123,8 @@ namespace LBBuilding
 		FString Doors = TEXT("s");
 		bool bWindows = true;
 		bool bRoof = true;
+		/** 옥상으로 오르는 계단(맨 위층 → 지붕 구멍). 탑은 기본으로 켠다 — 옥상에 거치 무기를 두고 오를 길이 없었다. */
+		bool bRoofAccess = false;
 		FName WallMaterial;
 		FName FloorMaterial = TEXT("Wood");
 		FName StairMaterial = TEXT("Metal");
@@ -183,13 +185,16 @@ namespace LBBuilding
 		const double InnerW = W - 2.0 * Wall;
 		const double InnerD = D - 2.0 * Wall;
 		// 계단 두 줄 + 위아래 층계참(1.2m씩)이 들어가야 한다.
-		const bool bStairs = P.Floors > 1 && InnerW >= Run + 2.4 && InnerD >= 2.0 * LaneWidth + 1.5;
+		const bool bWantStairs = P.Floors > 1 || (P.bRoofAccess && P.bRoof);
+		const bool bStairs = bWantStairs && InnerW >= Run + 2.4 && InnerD >= 2.0 * LaneWidth + 1.5;
 		int32 Floors = P.Floors;
-		if (P.Floors > 1 && !bStairs)
+		if (bWantStairs && !bStairs)
 		{
-			Warnings.Add(FString::Printf(TEXT("%d째 줄: 건물이 좁아 계단(%.1fm 길이 + 층계참)이 안 들어간다 — 1층으로 세운다"), Root.Line, Run));
+			Warnings.Add(FString::Printf(TEXT("%d째 줄: 건물이 좁아 계단(%.1fm 길이 + 층계참)이 안 들어간다 — 1층 · 옥상 없이 세운다"), Root.Line, Run));
 			Floors = 1;
 		}
+		// 옥상 계단 — 맨 위층에서 한 번 더 꺾어 지붕 구멍으로 나온다(아래층들과 같은 무늬라 같은 줄을 번갈아 쓴다).
+		const bool bRoofStairs = bStairs && P.bRoofAccess && P.bRoof;
 		const double X0 = -InnerW * 0.5 + 1.2;          // 서쪽 층계참 끝
 		const double X1 = X0 + Run;                      // 동쪽 끝
 		const double LaneA = InnerD * 0.5 - LaneWidth * 0.5;             // 북쪽 벽에 붙은 줄
@@ -286,7 +291,7 @@ namespace LBBuilding
 			}
 
 			// ---- 계단: 짝수 층은 A줄 동쪽으로, 홀수 층은 B줄 서쪽으로
-			if (bStairs && Floor < Floors - 1)
+			if (bStairs && (Floor < Floors - 1 || bRoofStairs))
 			{
 				const bool bEast = Floor % 2 == 0;
 				const double Lane = bEast ? LaneA : LaneB;
@@ -318,7 +323,24 @@ namespace LBBuilding
 				}
 			}
 		}
-		if (P.bRoof)
+		if (P.bRoof && bRoofStairs)
+		{
+			// 계단이 도착하는 줄만 비운 지붕(층 바닥과 같은 네 조각 — 벽 두께까지 덮는다).
+			const double Z = Floors * H;
+			const double HoleLane = (Floors - 1) % 2 == 0 ? LaneA : LaneB;
+			const double HoleS = HoleLane - LaneWidth * 0.5;
+			const double HoleN = HoleLane + LaneWidth * 0.5;
+			Emit(ELBShapeKind::Platform, 0.0, (-D * 0.5 + HoleS) * 0.5, W, HoleS + D * 0.5, Z, 0.3, P.RoofMaterial);
+			Emit(ELBShapeKind::Platform, 0.0, (HoleN + D * 0.5) * 0.5, W, D * 0.5 - HoleN, Z, 0.3, P.RoofMaterial);
+			Emit(ELBShapeKind::Platform, (-W * 0.5 + X0) * 0.5, HoleLane, X0 + W * 0.5, LaneWidth, Z, 0.3, P.RoofMaterial);
+			Emit(ELBShapeKind::Platform, (X1 + W * 0.5) * 0.5, HoleLane, W * 0.5 - X1, LaneWidth, Z, 0.3, P.RoofMaterial);
+			// 옥상 가장자리 낮은 난간(0.5m) — 엎드리면 가려지고, 서서 쏘는 거치 무기는 넘겨 쏜다.
+			Emit(ELBShapeKind::Wall, 0.0, -D * 0.5 + Wall * 0.5, W, Wall, Z + 0.3, 0.5, P.WallMaterial);
+			Emit(ELBShapeKind::Wall, 0.0, D * 0.5 - Wall * 0.5, W, Wall, Z + 0.3, 0.5, P.WallMaterial);
+			Emit(ELBShapeKind::Wall, -W * 0.5 + Wall * 0.5, 0.0, Wall, D - 2.0 * Wall, Z + 0.3, 0.5, P.WallMaterial);
+			Emit(ELBShapeKind::Wall, W * 0.5 - Wall * 0.5, 0.0, Wall, D - 2.0 * Wall, Z + 0.3, 0.5, P.WallMaterial);
+		}
+		else if (P.bRoof)
 		{
 			Emit(ELBShapeKind::Platform, 0.0, 0.0, W, D, Floors * H, 0.3, P.RoofMaterial);
 		}
@@ -453,6 +475,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Size = FVector(10.0, 8.0, 3.5);
 			bBuilding = true;
 			Building.Floors = Kind == TEXT("tower") ? 8 : 2;
+			Building.bRoofAccess = Kind == TEXT("tower");
 		}
 		else if (Kind == TEXT("mounted"))
 		{
@@ -566,6 +589,15 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				else if (bBuilding && Lower == TEXT("door"))
 				{
 					Building.Doors = Value.ToLower() == TEXT("none") ? FString() : Value.ToLower();
+				}
+				else if (bBuilding && Lower == TEXT("roof") && Value.Equals(TEXT("access"), ESearchCase::IgnoreCase))
+				{
+					Building.bRoof = true;
+					Building.bRoofAccess = true;
+				}
+				else if (bBuilding && Lower == TEXT("roofaccess"))
+				{
+					Building.bRoofAccess = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
 				}
 				else if (bBuilding && (Lower == TEXT("windows") || Lower == TEXT("roof")))
 				{
