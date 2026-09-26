@@ -125,6 +125,13 @@ namespace LBBuilding
 		bool bRoof = true;
 		/** 옥상으로 오르는 계단(맨 위층 → 지붕 구멍). 탑은 기본으로 켠다 — 옥상에 거치 무기를 두고 오를 길이 없었다. */
 		bool bRoofAccess = false;
+		/**
+		 * 문 구멍에 다는 문(설정 `Kinds`의 `Door`) — `hinged` · `double` · `sliding` · `shutter` · `mixed`(방향마다 다르게) · `none`.
+		 * 문짝 재질 `Wood` · `Metal` · `Glass`. 칸막이 문(방 사이)도 단다(`interiordoors=off`로 끈다).
+		 */
+		FString DoorType = TEXT("hinged");
+		FString DoorMaterial = TEXT("Wood");
+		bool bInteriorDoors = true;
 		FName WallMaterial;
 		FName FloorMaterial = TEXT("Wood");
 		FName StairMaterial = TEXT("Metal");
@@ -178,6 +185,42 @@ namespace LBBuilding
 			Piece.Material = Material;
 			Out.Add(Piece);
 		};
+		// 문 — 게임 액터(`Door`). 원점 = 구멍 바닥 가운데, 문의 +X가 `Face` 쪽(건물 기준 도).
+		auto EmitDoor = [&](double X, double Y, double Z, double Face, const FString& Type, double WidthM)
+		{
+			if (Type.IsEmpty() || Type == TEXT("none"))
+			{
+				return;
+			}
+			FLBShape Door = Root;
+			Door.Kind = ELBShapeKind::Actor;
+			Door.ActorKind = TEXT("Door");
+			Door.Name.Reset();
+			Door.Props.Reset();
+			const FVector World = Rot.RotateVector(FVector(X, Y, 0.0));
+			Door.Center = Root.Center + FVector2D(World.X, World.Y);
+			Door.Z = Root.Z + Z;
+			Door.Yaw = Root.Yaw + Face;
+			Door.bHasYaw = true;
+			Door.Size = FVector(WidthM, Wall, 2.3);
+			Door.Props.Add(TEXT("DoorType"), Type);
+			Door.Props.Add(TEXT("DoorMaterial"), P.DoorMaterial);
+			Door.Props.Add(TEXT("Width"), FString::SanitizeFloat(WidthM * 100.0));
+			Door.Props.Add(TEXT("Height"), TEXT("230"));
+			Door.Props.Add(TEXT("WallThickness"), FString::SanitizeFloat(Wall * 100.0));
+			Out.Add(Door);
+		};
+		// `mixed`: 남 = 양여닫이(정문), 북 = 여닫이, 동 = 미닫이, 서 = 셔터 — 한 건물에서 네 종류를 다 본다.
+		auto DoorFor = [&](TCHAR Side) -> FString
+		{
+			const FString Type = P.DoorType.ToLower();
+			if (Type != TEXT("mixed"))
+			{
+				return Type == TEXT("hinged") ? TEXT("Hinged") : Type == TEXT("double") ? TEXT("Double") : Type == TEXT("sliding") ? TEXT("Sliding")
+					: Type == TEXT("shutter") ? TEXT("Shutter") : FString();
+			}
+			return Side == TEXT('s') ? TEXT("Double") : Side == TEXT('n') ? TEXT("Hinged") : Side == TEXT('e') ? TEXT("Sliding") : TEXT("Shutter");
+		};
 
 		const int32 Steps = FMath::CeilToInt(H / StepRise);
 		const double Rise = H / Steps;
@@ -226,6 +269,9 @@ namespace LBBuilding
 				if (bDoor)
 				{
 					Openings.Add({ 0.0, 1.4, 0.0, 2.3 });
+					// 바깥을 본다(남 -90 · 북 90 · 서 180 · 동 0).
+					const double Face = Side.Name == TEXT('s') ? -90.0 : Side.Name == TEXT('n') ? 90.0 : Side.Name == TEXT('w') ? 180.0 : 0.0;
+					EmitDoor(Side.bAlongX ? 0.0 : Side.Fixed, Side.bAlongX ? Side.Fixed : 0.0, Z0, Face, DoorFor(Side.Name), 1.4);
 				}
 				// 북벽 1층 이상은 계단이 붙어 있어 창을 내지 않는다(계단 위에서 밖이 훤히 보이면 계단이 저격 자리가 된다).
 				if (P.bWindows && !(Side.Name == TEXT('n') && bStairs))
@@ -278,6 +324,12 @@ namespace LBBuilding
 				Partition(DoorA + 0.6, DoorB - 0.6);
 				Lintel(DoorB);
 				Partition(DoorB + 0.6, InnerW * 0.5);
+				// 방 문(여닫이, 방 쪽을 본다) — 계단 복도에서 들어가며 연다.
+				if (P.bInteriorDoors)
+				{
+					EmitDoor(DoorA, Y, Z0, -90.0, TEXT("Hinged"), 1.2);
+					EmitDoor(DoorB, Y, Z0, -90.0, TEXT("Hinged"), 1.2);
+				}
 				const double RoomDepth = (HallSouth - Wall) - (-InnerD * 0.5);
 				if (InnerW >= 12.0 && RoomDepth >= 4.0)
 				{
@@ -287,6 +339,10 @@ namespace LBBuilding
 					Emit(ELBShapeKind::Wall, 0.0, (Bottom + RoomMid - 0.6) * 0.5, Wall, RoomMid - 0.6 - Bottom, Z0, H, P.WallMaterial);
 					Emit(ELBShapeKind::Wall, 0.0, (RoomMid + 0.6 + Top) * 0.5, Wall, Top - RoomMid - 0.6, Z0, H, P.WallMaterial);
 					Emit(ELBShapeKind::Wall, 0.0, RoomMid, Wall, 1.2, Z0 + 2.3, H - 2.3, P.WallMaterial);
+					if (P.bInteriorDoors)
+					{
+						EmitDoor(0.0, RoomMid, Z0, 0.0, TEXT("Hinged"), 1.2);
+					}
 				}
 			}
 
@@ -594,6 +650,18 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Building.bRoof = true;
 					Building.bRoofAccess = true;
+				}
+				else if (bBuilding && Lower == TEXT("doortype"))
+				{
+					Building.DoorType = Value.ToLower();
+				}
+				else if (bBuilding && Lower == TEXT("doormat"))
+				{
+					Building.DoorMaterial = Value;
+				}
+				else if (bBuilding && Lower == TEXT("interiordoors"))
+				{
+					Building.bInteriorDoors = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
 				}
 				else if (bBuilding && Lower == TEXT("roofaccess"))
 				{
