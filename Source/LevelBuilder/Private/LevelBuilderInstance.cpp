@@ -285,6 +285,21 @@ void ALevelBuilderInstance::OnConstruction(const FTransform& Transform)
 void ALevelBuilderInstance::BeginPlay()
 {
 	Super::BeginPlay();
+	/**
+	 * **굳힌 맵도 지금 스펙 파일로**(서버) — 인스턴스는 굳힐 때의 스펙 글자를 레벨에 저장해 둔다. 그래서 파일을 고쳐도(훈련장의
+	 * `dress=off`) 굳힌 맵은 예전 글자로 섰다. 판이 시작할 때 파일이 있고 다르면 파일이 이긴다(손님은 복제로 받는다). 패키지에는 파일이
+	 * 없으니 저장된 글자 그대로.
+	 */
+	if (HasAuthority() && GetWorld() && GetWorld()->IsGameWorld() && !SpecName.IsEmpty())
+	{
+		FString Text, Path;
+		if (LoadSpecText(SpecName, Text, Path) && !Text.Equals(SpecText))
+		{
+			SpecText = Text;
+			ApplySpecText(SpecText);
+			UE_LOG(LogLevelBuilder, Log, TEXT("%s: 저장된 스펙 글자가 파일과 달라 파일로 다시 세웠다"), *SpecName);
+		}
+	}
 	// 레벨에 놓아 둔 것 — 서버가 판이 시작할 때 게임 액터를 세운다.
 	if (HasAuthority() && bSpawnGameplayActors)
 	{
