@@ -79,6 +79,16 @@ private:
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> MaterialLayers;
 	TArray<FString> MaterialLayerKeys;
 
+	/** 소품 이름마다 인스턴스 메쉬 하나(`Prop` 줄 · 꾸미기). 스펙에서 다시 지어진다. */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UInstancedStaticMeshComponent>> PropLayers;
+	TArray<FName> PropLayerNames;
+	UInstancedStaticMeshComponent* GetPropLayer(FName PropName);
+	/** 스펙의 `Prop` 줄 + 저절로 꾸미기(`ULevelBuilderSettings`의 Dressing). */
+	void BuildProps();
+	/** 꾸미기가 엄폐를 덮을 수 있나(그 소품이 설정에 있나) — 덮으면 상자는 보이지 않는 충돌만 남는다. */
+	bool WillDressCover(const FLBShape& Shape) const;
+
 	/** 층 부품 하나를 메쉬 · 충돌 · 머티리얼로 맞춘다. */
 	void ConfigureLayer(UInstancedStaticMeshComponent* Component, int32 Layer, FName MaterialName);
 	UInstancedStaticMeshComponent* GetMaterialLayer(int32 Layer, FName MaterialName);

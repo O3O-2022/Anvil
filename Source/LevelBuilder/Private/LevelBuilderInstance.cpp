@@ -16,6 +16,7 @@
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "Math/RandomStream.h"
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
@@ -28,7 +29,7 @@ DEFINE_LOG_CATEGORY_STATIC(LogLevelBuilder, Log, All);
 namespace LBBuild
 {
 	/** 층 — 순서가 곧 `BlockLayers` 번호다. 색은 사람이 그 위에서 가장 잘 보이는 순서(바닥이 가장 어둡다). */
-	enum ELayer : int32 { Floor, Wall, Block, CoverLow, CoverHigh, Platform, Count };
+	enum ELayer : int32 { Floor, Wall, Block, CoverLow, CoverHigh, Platform, Count, Trim = Count };
 
 	const TCHAR* LayerNames[Count] = { TEXT("Floor"), TEXT("Walls"), TEXT("Blocks"), TEXT("CoverLow"), TEXT("CoverHigh"), TEXT("Platforms") };
 	const float LayerGrey[Count] = { 0.08f, 0.22f, 0.32f, 0.55f, 0.42f, 0.28f };
@@ -42,6 +43,7 @@ namespace LBBuild
 		case ELBShapeKind::CoverLow: return CoverLow;
 		case ELBShapeKind::CoverHigh: return CoverHigh;
 		case ELBShapeKind::Platform: return Platform;
+		case ELBShapeKind::Trim: return Trim;
 		default: return INDEX_NONE;
 		}
 	}
@@ -343,6 +345,24 @@ void ALevelBuilderInstance::ConfigureLayer(UInstancedStaticMeshComponent* Compon
 			Component->SetCollisionResponseToChannel(Channel, ECR_Block);
 		}
 	}
+	/**
+	 * **보이지 않는 층** — 꾸미기가 소품으로 덮은 엄폐 상자. 충돌(몸 · 총알 · 시야 · AI 엄폐)은 상자 그대로 남기고 그림만 끈다 — 소품의
+	 * 모양(모래주머니의 둥근 윗면)으로 충돌을 바꾸면 검사(`LB.Check`)와 판이 달라진다.
+	 */
+	// 장식은 부딪히지 않는다(걸음 · 총알 · 시야 · 내비 모두) — 5cm 창턱이 발을 걸면 안 된다.
+	if (Layer == LBBuild::Trim)
+	{
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetCanEverAffectNavigation(false);
+	}
+	const bool bHiddenLayer = MaterialName == TEXT("__Hidden");
+	Component->SetVisibility(!bHiddenLayer);
+	Component->SetHiddenInGame(bHiddenLayer);
+	Component->SetCastShadow(!bHiddenLayer);
+	if (bHiddenLayer)
+	{
+		return;
+	}
 	// 이름표의 머티리얼이 있으면 그것을 그대로(그리드 머티리얼은 제 색이 있다), 없으면 기본 재질에 층 회색.
 	if (UMaterialInterface* Named = Settings->FindMaterial(MaterialName))
 	{
@@ -417,12 +437,20 @@ void ALevelBuilderInstance::BuildGeometry()
 	for (const FLBShape& Shape : Spec.Shapes)
 	{
 		const int32 Layer = LBBuild::LayerOf(Shape.Kind);
+		if (Layer == LBBuild::Trim)
+		{
+			// 장식 — 재질마다 부딪히지 않는 층(`ConfigureLayer`가 끈다).
+			GetMaterialLayer(Layer, Settings->VerticalMaterial(Shape.Material))->AddInstance(LBBuild::BoxTransform(Shape));
+			continue;
+		}
 		if (!BlockLayers.IsValidIndex(Layer))
 		{
 			continue;
 		}
-		UInstancedStaticMeshComponent* Target = Shape.Material.IsNone() || Shape.Material == LayerDefault(Layer)
-			? BlockLayers[Layer].Get() : GetMaterialLayer(Layer, Shape.Material);
+		// 서 있는 면(판 말고)은 바닥 그림 이름을 제 재질로(`Sand` → 흙벽돌).
+		const FName Material = Layer == LBBuild::Platform ? Shape.Material : Settings->VerticalMaterial(Shape.Material);
+		UInstancedStaticMeshComponent* Target = WillDressCover(Shape) ? GetMaterialLayer(Layer, TEXT("__Hidden"))
+			: Material.IsNone() || Material == LayerDefault(Layer) ? BlockLayers[Layer].Get() : GetMaterialLayer(Layer, Material);
 		Target->AddInstance(LBBuild::BoxTransform(Shape));
 	}
 	/**
@@ -430,8 +458,10 @@ void ALevelBuilderInstance::BuildGeometry()
 	 * (`FNavigationOctree::AddNode: Empty bounds`). 인스턴스를 다 넣은 뒤 다시 알리지 않으면 벽이 내비메시를 안 깎아
 	 * AI가 벽을 통과하는 길을 받는다.
 	 */
+	BuildProps();
 	TArray<UInstancedStaticMeshComponent*> AllLayers(BlockLayers);
 	AllLayers.Append(MaterialLayers);
+	AllLayers.Append(PropLayers);
 	for (UInstancedStaticMeshComponent* Component : AllLayers)
 	{
 		if (Component && Component->IsRegistered())
@@ -537,4 +567,472 @@ int32 ALevelBuilderInstance::SpawnGameplayActorsInternal(bool bIntoLevel)
 #endif
 	}
 	return Count;
+}
+
+// ============================================================================ 소품 · 꾸미기
+
+namespace LBDress
+{
+	/** 소품 한 개(월드 cm). */
+	struct FItem
+	{
+		FName Prop;
+		FTransform Transform;
+	};
+
+	/** 걸리는 것 — 땅 위 모양의 네모(돌려 놓인) 또는 둥근 금지 구역. */
+	struct FObstacle
+	{
+		FVector2D Center;
+		FVector2D HalfSize;
+		double Yaw = 0.0;
+		double ZMin = 0.0;
+		double ZMax = 0.0;
+		double Radius = 0.0;
+		int32 ShapeIndex = INDEX_NONE;
+	};
+
+	/** 원(가운데 · 반지름, 미터)이 걸리는 것과 겹치나 — 높이 `Z ~ Z + 1.5m` 안의 것만. */
+	bool Blocked(const TArray<FObstacle>& Obstacles, const FVector2D& Point, double Radius, double Z, int32 IgnoreShape)
+	{
+		for (const FObstacle& O : Obstacles)
+		{
+			if (O.ShapeIndex != INDEX_NONE && O.ShapeIndex == IgnoreShape)
+			{
+				continue;
+			}
+			if (O.ZMax < Z + 0.05 || O.ZMin > Z + 1.5)
+			{
+				continue;
+			}
+			if (O.Radius > 0.0)
+			{
+				if (FVector2D::Distance(O.Center, Point) < O.Radius + Radius)
+				{
+					return true;
+				}
+				continue;
+			}
+			// 네모의 제 축으로 옮겨 가장 가까운 점까지.
+			const double Rad = FMath::DegreesToRadians(-O.Yaw);
+			const FVector2D D = Point - O.Center;
+			const FVector2D Local(D.X * FMath::Cos(Rad) - D.Y * FMath::Sin(Rad), D.X * FMath::Sin(Rad) + D.Y * FMath::Cos(Rad));
+			const FVector2D Clamped(FMath::Clamp(Local.X, -O.HalfSize.X, O.HalfSize.X), FMath::Clamp(Local.Y, -O.HalfSize.Y, O.HalfSize.Y));
+			if (FVector2D::Distance(Local, Clamped) < Radius)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	/** 대칭의 짝 — 스펙의 `MirrorOf`와 같은 규칙(자리 · 방향만). */
+	FItem Mirror(const FItem& Item, const FString& Mode)
+	{
+		FItem Out = Item;
+		FVector L = Item.Transform.GetLocation();
+		FRotator R = Item.Transform.Rotator();
+		if (Mode == TEXT("x"))
+		{
+			L.X = -L.X;
+			R.Yaw = 180.0 - R.Yaw;
+		}
+		else if (Mode == TEXT("y"))
+		{
+			L.Y = -L.Y;
+			R.Yaw = -R.Yaw;
+		}
+		else
+		{
+			L.X = -L.X;
+			L.Y = -L.Y;
+			R.Yaw += 180.0;
+		}
+		Out.Transform = FTransform(R, L, Item.Transform.GetScale3D());
+		return Out;
+	}
+
+	/** 대칭축 위(짝이 제자리에 겹치는)인가. */
+	bool OnAxis(const FVector2D& P, const FString& Mode, double Margin)
+	{
+		if (Mode == TEXT("x"))
+		{
+			return FMath::Abs(P.X) < Margin;
+		}
+		if (Mode == TEXT("y"))
+		{
+			return FMath::Abs(P.Y) < Margin;
+		}
+		return P.Size() < Margin;
+	}
+
+	/** 뽑는 쪽(대칭이면 반만) — 짝이 반대쪽에 선다. */
+	bool OnSourceHalf(const FVector2D& P, const FString& Mode)
+	{
+		if (Mode == TEXT("x"))
+		{
+			return P.X < 0.0;
+		}
+		if (Mode == TEXT("y"))
+		{
+			return P.Y < 0.0;
+		}
+		if (Mode == TEXT("point"))
+		{
+			return P.X < 0.0 || (P.X == 0.0 && P.Y < 0.0);
+		}
+		return true;
+	}
+
+	/** 스펙 모양의 제 축(길이 방향 단위 벡터 · 옆 단위 벡터). */
+	void Axes(double Yaw, FVector2D& Along, FVector2D& Side)
+	{
+		const double Rad = FMath::DegreesToRadians(Yaw);
+		Along = FVector2D(FMath::Cos(Rad), FMath::Sin(Rad));
+		Side = FVector2D(-Along.Y, Along.X);
+	}
+}
+
+UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropName)
+{
+	const int32 Found = PropLayerNames.IndexOfByKey(PropName);
+	if (Found != INDEX_NONE && PropLayers.IsValidIndex(Found) && PropLayers[Found])
+	{
+		return PropLayers[Found];
+	}
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	const FLBPropMapping* Mapping = Settings->FindProp(PropName);
+	UStaticMesh* Mesh = Mapping ? Mapping->Mesh.LoadSynchronous() : nullptr;
+	if (!Mesh)
+	{
+		Errors.AddUnique(FString::Printf(TEXT("소품 `%s`가 설정(Props)에 없거나 메쉬가 없다"), *PropName.ToString()));
+		return nullptr;
+	}
+	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("LBProp_%s"), *PropName.ToString()), RF_Transient);
+	Component->SetupAttachment(GetRootComponent());
+	Component->SetMobility(EComponentMobility::Movable);
+	Component->SetStaticMesh(Mesh);
+	if (Mapping->bCollision)
+	{
+		Component->SetCollisionProfileName(Settings->CollisionProfile);
+		for (const FName& Name : Settings->ExtraBlockChannels)
+		{
+			ECollisionChannel Channel;
+			if (LBBuild::FindChannel(Name, Channel))
+			{
+				Component->SetCollisionResponseToChannel(Channel, ECR_Block);
+			}
+		}
+	}
+	else
+	{
+		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		Component->SetCanEverAffectNavigation(false);
+	}
+	Component->SetCastShadow(Mapping->bCastShadow);
+	if (Mapping->CullDistance > 0.f)
+	{
+		Component->SetCullDistances(0, FMath::RoundToInt(Mapping->CullDistance));
+	}
+	Component->RegisterComponent();
+	PropLayers.Add(Component);
+	PropLayerNames.Add(PropName);
+	return Component;
+}
+
+bool ALevelBuilderInstance::WillDressCover(const FLBShape& Shape) const
+{
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	if (!Settings->bDress || !Spec.bDress)
+	{
+		return false;
+	}
+	if (Shape.Kind != ELBShapeKind::CoverLow && Shape.Kind != ELBShapeKind::CoverHigh)
+	{
+		return false;
+	}
+	const FLBCoverStyle* Style = Settings->FindCoverStyle(Shape.Material, Shape.Kind == ELBShapeKind::CoverHigh);
+	return Style && Settings->FindProp(Style->Prop) != nullptr;
+}
+
+void ALevelBuilderInstance::BuildProps()
+{
+	for (UInstancedStaticMeshComponent* Component : PropLayers)
+	{
+		if (Component)
+		{
+			Component->ClearInstances();
+		}
+	}
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	TArray<LBDress::FItem> Items;
+
+	// 스펙에 적은 소품.
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (Shape.Kind == ELBShapeKind::Prop)
+		{
+			Items.Add({ Shape.ActorKind, FTransform(FRotator(0.0, Shape.Yaw, 0.0), FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0), Shape.Size) });
+		}
+	}
+
+	if (Settings->bDress && Spec.bDress)
+	{
+		auto Bounds = [Settings](FName Prop) -> FVector
+		{
+			const FLBPropMapping* Mapping = Settings->FindProp(Prop);
+			const UStaticMesh* Mesh = Mapping ? Mapping->Mesh.LoadSynchronous() : nullptr;
+			return Mesh ? FVector(Mesh->GetBoundingBox().GetSize()) / 100.0 : FVector::ZeroVector;
+		};
+
+		// 걸리는 것들 — 땅 위 모양 전부 + 본진 · 다른 게임 액터 둘레.
+		TArray<LBDress::FObstacle> Obstacles;
+		for (int32 Index = 0; Index < Spec.Shapes.Num(); ++Index)
+		{
+			const FLBShape& Shape = Spec.Shapes[Index];
+			LBDress::FObstacle O;
+			O.Center = Shape.Center;
+			O.ShapeIndex = Index;
+			if (Shape.IsGeometry())
+			{
+				O.HalfSize = FVector2D(Shape.Size.X, Shape.Size.Y) * 0.5;
+				O.Yaw = Shape.Yaw;
+				O.ZMin = Shape.Z;
+				O.ZMax = Shape.Top();
+			}
+			else if (Shape.Kind == ELBShapeKind::Actor)
+			{
+				// 본진은 나오는 자리가 막히면 안 된다. 거점은 괜찮다(오히려 엄폐). 탈것 · 거치 무기 · 문 둘레는 비운다.
+				if (Shape.ActorKind == TEXT("Objective"))
+				{
+					continue;
+				}
+				O.Radius = Shape.ActorKind == TEXT("Base") ? Shape.Radius + 6.0 : (Shape.ActorKind == TEXT("Door") ? 1.6 : 5.0);
+				O.ZMin = Shape.Z - 1.0;
+				O.ZMax = Shape.Z + 3.0;
+			}
+			else
+			{
+				continue;
+			}
+			Obstacles.Add(O);
+		}
+
+		const FString Mode = Spec.Mirror;
+		const double HalfX = Spec.Size.X * 0.5;
+		const double HalfY = Spec.Size.Y * 0.5;
+		auto IsPerimeter = [&](const FLBShape& Shape)
+		{
+			return Shape.Kind == ELBShapeKind::Wall && Shape.Z <= 0.01
+				&& (FMath::Abs(FMath::Abs(Shape.Center.X) - HalfX) < 0.5 || FMath::Abs(FMath::Abs(Shape.Center.Y) - HalfY) < 0.5);
+		};
+		// 한쪽에서 뽑은 것은 대칭이면 짝도 — 거울 짝이 없는 모양(대칭에서 뺀 것)은 그대로.
+		auto Emit = [&](const LBDress::FItem& Item, bool bMirrorToo)
+		{
+			Items.Add(Item);
+			if (bMirrorToo && !Mode.IsEmpty())
+			{
+				Items.Add(LBDress::Mirror(Item, Mode));
+			}
+		};
+		auto Seed = [](const FLBShape& Shape, int32 Salt)
+		{
+			return static_cast<int32>(HashCombine(HashCombine(GetTypeHash(Shape.Line), GetTypeHash(FMath::RoundToInt(Shape.Center.X * 10.0))),
+				HashCombine(GetTypeHash(FMath::RoundToInt(Shape.Center.Y * 10.0)), GetTypeHash(Salt))));
+		};
+
+		for (int32 Index = 0; Index < Spec.Shapes.Num(); ++Index)
+		{
+			const FLBShape& Shape = Spec.Shapes[Index];
+			// 대칭으로 생긴 모양은 원본이 짝을 놓는다(같은 씨앗을 두 번 쓰면 양쪽이 조금 달라진다 — 거울로 놓아야 같다).
+			if (Shape.bMirrored)
+			{
+				continue;
+			}
+			const bool bMirrorToo = !Shape.bNoMirror && !IsPerimeter(Shape);
+			FVector2D Along, Side;
+			LBDress::Axes(Shape.Yaw, Along, Side);
+
+			// ---- 엄폐 덮기 — 머티리얼이 뜻(규칙 `CoverStyles`): 이어 붙이기(모래주머니 · 울타리 · 돌담 · 산울타리) · 칸 채우기(방벽) · 하나(과수원 나무).
+			if (WillDressCover(Shape))
+			{
+				const FLBCoverStyle* Style = Settings->FindCoverStyle(Shape.Material, Shape.Kind == ELBShapeKind::CoverHigh);
+				FRandomStream Random(Seed(Shape, 1));
+				if (!Style->SquareProp.IsNone() && FMath::Max(Shape.Size.X, Shape.Size.Y) <= 1.6 && Settings->FindProp(Style->SquareProp))
+				{
+					const double Scale = Random.FRandRange(0.9, 1.15);
+					Emit({ Style->SquareProp, FTransform(FRotator(0.0, Random.FRandRange(0.0, 360.0), 0.0), FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0), FVector(Scale)) }, bMirrorToo);
+					continue;
+				}
+				if (Style->Fit != TEXT("Grid"))
+				{
+					const FName Prop = Style->Prop;
+					const FVector B = Bounds(Prop);
+					const bool bAlongX = Shape.Size.X >= Shape.Size.Y;
+					const double Length = bAlongX ? Shape.Size.X : Shape.Size.Y;
+					const double Depth = bAlongX ? Shape.Size.Y : Shape.Size.X;
+					const double Yaw = Shape.Yaw + (bAlongX ? 0.0 : 90.0);
+					FVector2D Dir, Normal;
+					LBDress::Axes(Yaw, Dir, Normal);
+					const int32 Count = FMath::Max(1, FMath::RoundToInt(Length / FMath::Max(0.3, B.X)));
+					const double Segment = Length / Count;
+					for (int32 I = 0; I < Count; ++I)
+					{
+						const FVector2D P = Shape.Center + Dir * (-Length * 0.5 + Segment * (I + 0.5));
+						const FVector Scale(Segment / FMath::Max(0.01, B.X), Depth / FMath::Max(0.01, B.Y), Shape.Size.Z / FMath::Max(0.01, B.Z));
+						Emit({ Prop, FTransform(FRotator(0.0, Yaw, 0.0), FVector(P.X * 100.0, P.Y * 100.0, Shape.Z * 100.0), Scale) }, bMirrorToo);
+					}
+				}
+				else
+				{
+					// 방벽 — 소품 크기 칸으로 채운다.
+					const FName Prop = Style->Prop;
+					const FVector B = Bounds(Prop);
+					if (B.IsNearlyZero())
+					{
+						continue;
+					}
+					const int32 NX = FMath::Max(1, FMath::RoundToInt(Shape.Size.X / B.X));
+					const int32 NY = FMath::Max(1, FMath::RoundToInt(Shape.Size.Y / B.Y));
+					const int32 NZ = FMath::Max(1, FMath::RoundToInt(Shape.Size.Z / B.Z));
+					const FVector Cell(Shape.Size.X / NX, Shape.Size.Y / NY, Shape.Size.Z / NZ);
+					for (int32 X = 0; X < NX; ++X)
+					{
+						for (int32 Y = 0; Y < NY; ++Y)
+						{
+							for (int32 Z = 0; Z < NZ; ++Z)
+							{
+								const FVector2D P = Shape.Center + Along * (-Shape.Size.X * 0.5 + Cell.X * (X + 0.5)) + Side * (-Shape.Size.Y * 0.5 + Cell.Y * (Y + 0.5));
+								const FVector Scale(Cell.X / B.X, Cell.Y / B.Y, Cell.Z / B.Z);
+								Emit({ Prop, FTransform(FRotator(0.0, Shape.Yaw, 0.0), FVector(P.X * 100.0, P.Y * 100.0, (Shape.Z + Cell.Z * Z) * 100.0), Scale) }, bMirrorToo);
+							}
+						}
+					}
+				}
+				continue;
+			}
+
+			// ---- 벽 밑 잡동사니 — 길이 4m 넘고 사람 키보다 높은 벽. 문 구멍(벽 조각 끝)에서 1.5m는 비운다.
+			if (Shape.Kind == ELBShapeKind::Wall && Settings->ClutterProps.Num() > 0 && Shape.Size.Z >= 2.0)
+			{
+				const bool bAlongX = Shape.Size.X >= Shape.Size.Y;
+				const double Length = bAlongX ? Shape.Size.X : Shape.Size.Y;
+				const double Thick = bAlongX ? Shape.Size.Y : Shape.Size.X;
+				if (Length < 4.0)
+				{
+					continue;
+				}
+				FVector2D Dir = bAlongX ? Along : Side;
+				FVector2D Normal = bAlongX ? Side : Along;
+				FRandomStream Random(Seed(Shape, 2));
+				const double Every = Settings->ClutterEveryMeters;
+				for (double T = -Length * 0.5 + 1.5 + Random.FRand() * Every * 0.5; T < Length * 0.5 - 1.5; T += Every * (0.7 + Random.FRand() * 0.6))
+				{
+					if (Random.FRand() > Settings->ClutterChance)
+					{
+						continue;
+					}
+					const FName Prop = Settings->ClutterProps[Random.RandRange(0, Settings->ClutterProps.Num() - 1)];
+					const FVector B = Bounds(Prop);
+					if (B.IsNearlyZero())
+					{
+						continue;
+					}
+					const double SideSign = Random.FRand() < 0.5 ? 1.0 : -1.0;
+					const double Radius = FMath::Max(B.X, B.Y) * 0.5;
+					const FVector2D P = Shape.Center + Dir * T + Normal * SideSign * (Thick * 0.5 + FMath::Min(B.X, B.Y) * 0.5 + 0.12);
+					if (LBDress::Blocked(Obstacles, P, Radius * 0.9, Shape.Z, Index)
+						|| FMath::Abs(P.X) > HalfX - 1.0 || FMath::Abs(P.Y) > HalfY - 1.0
+						|| (bMirrorToo && !Mode.IsEmpty() && LBDress::OnAxis(P, Mode, Radius + 0.5)))
+					{
+						continue;
+					}
+					const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(Normal.Y * SideSign, Normal.X * SideSign)) + Random.FRandRange(-15.0, 15.0);
+					Emit({ Prop, FTransform(FRotator(0.0, Yaw, 0.0), FVector(P.X * 100.0, P.Y * 100.0, Shape.Z * 100.0)) }, bMirrorToo);
+					Obstacles.Add({ P, FVector2D::ZeroVector, 0.0, Shape.Z, Shape.Z + B.Z, Radius, INDEX_NONE });
+				}
+			}
+		}
+
+		// ---- 울타리 안쪽 — 가운데에서 바깥으로 같은 간격(양쪽이 저절로 대칭).
+		if (Settings->PerimeterProps.Num() > 0 && Spec.WallHeight > 0.0)
+		{
+			const double Every = Settings->PerimeterEveryMeters;
+			const double Inset = Spec.WallThickness * 0.5 + 1.2;
+			for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
+			{
+				const bool bXWall = SideIndex < 2;
+				const double Sign = (SideIndex % 2 == 0) ? 1.0 : -1.0;
+				const double Half = bXWall ? HalfY : HalfX;
+				for (int32 K = 0; K * Every < Half - 4.0; ++K)
+				{
+					for (const double Dir : { 1.0, -1.0 })
+					{
+						if (K == 0 && Dir < 0.0)
+						{
+							continue;
+						}
+						const double T = Dir * K * Every;
+						const FVector2D P = bXWall ? FVector2D(Sign * (HalfX - Inset), T) : FVector2D(T, Sign * (HalfY - Inset));
+						const FName Prop = Settings->PerimeterProps[K % Settings->PerimeterProps.Num()];
+						if (LBDress::Blocked(Obstacles, P, 0.6, 0.0, INDEX_NONE))
+						{
+							continue;
+						}
+						// 가로등 팔은 안쪽으로.
+						const double Yaw = bXWall ? (Sign > 0 ? 180.0 : 0.0) : (Sign > 0 ? 270.0 : 90.0);
+						Items.Add({ Prop, FTransform(FRotator(0.0, Yaw, 0.0), FVector(P.X * 100.0, P.Y * 100.0, 0.0)) });
+					}
+				}
+			}
+		}
+
+		// ---- 빈 땅의 나무 · 덤불 · 바위 — 바닥마다(`GroundSets`). 대칭이면 반쪽에서 뽑아 거울로.
+		const FLBGroundSet* Ground = Settings->GroundSets.FindByPredicate([this](const FLBGroundSet& Set) { return Set.Floor == Spec.FloorMaterial; });
+		if (Ground && Ground->Props.Num() > 0 && Ground->PerHectare > 0.f)
+		{
+			FRandomStream Random(static_cast<int32>(GetTypeHash(Spec.Name)) ^ 0x5eed);
+			const double Hectares = Spec.Size.X * Spec.Size.Y / 10000.0;
+			const int32 Want = FMath::RoundToInt(Hectares * Ground->PerHectare * (Mode.IsEmpty() ? 1.0 : 0.5));
+			int32 Placed = 0;
+			for (int32 Try = 0; Try < Want * 6 && Placed < Want; ++Try)
+			{
+				const FVector2D P(Random.FRandRange(-HalfX + 4.0, HalfX - 4.0), Random.FRandRange(-HalfY + 4.0, HalfY - 4.0));
+				if (!Mode.IsEmpty() && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 4.0)))
+				{
+					continue;
+				}
+				const FName Prop = Ground->Props[Random.RandRange(0, Ground->Props.Num() - 1)];
+				const FVector B = Bounds(Prop);
+				// 줄기 둘레 1.5m는 비워 둔다(길이 막히지 않게) — 잎은 부딪히지 않는다.
+				if (B.IsNearlyZero() || LBDress::Blocked(Obstacles, P, FMath::Min(B.X, B.Y) * 0.25 + 1.5, 0.0, INDEX_NONE))
+				{
+					continue;
+				}
+				const double Scale = Random.FRandRange(0.8, 1.25);
+				Emit({ Prop, FTransform(FRotator(0.0, Random.FRandRange(0.0, 360.0), 0.0), FVector(P.X * 100.0, P.Y * 100.0, 0.0), FVector(Scale)) }, true);
+				Obstacles.Add({ P, FVector2D::ZeroVector, 0.0, 0.0, B.Z, FMath::Min(B.X, B.Y) * 0.25, INDEX_NONE });
+				++Placed;
+			}
+		}
+	}
+
+	TMap<FName, int32> Counts;
+	for (const LBDress::FItem& Item : Items)
+	{
+		if (UInstancedStaticMeshComponent* Layer = GetPropLayer(Item.Prop))
+		{
+			Layer->AddInstance(Item.Transform);
+			Counts.FindOrAdd(Item.Prop)++;
+		}
+	}
+	if (Items.Num() > 0)
+	{
+		FString Summary;
+		for (const TPair<FName, int32>& Pair : Counts)
+		{
+			Summary += FString::Printf(TEXT("%s %d · "), *Pair.Key.ToString(), Pair.Value);
+		}
+		UE_LOG(LogLevelBuilder, Log, TEXT("%s 소품 %d개 — %s"), *Spec.Name, Items.Num(), *Summary);
+	}
 }

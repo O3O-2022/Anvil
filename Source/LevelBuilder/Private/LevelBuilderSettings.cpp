@@ -32,3 +32,17 @@ UMaterialInterface* ULevelBuilderSettings::FindMaterial(FName Name) const
 	}
 	return nullptr;
 }
+
+const FLBPropMapping* ULevelBuilderSettings::FindProp(FName Name) const
+{
+	return Props.FindByPredicate([Name](const FLBPropMapping& Entry) { return Entry.Name == Name; });
+}
+
+const FLBCoverStyle* ULevelBuilderSettings::FindCoverStyle(FName Material, bool bHigh) const
+{
+	if (const FLBCoverStyle* Exact = CoverStyles.FindByPredicate([Material, bHigh](const FLBCoverStyle& S) { return S.bHigh == bHigh && S.Material == Material; }))
+	{
+		return Exact;
+	}
+	return nullptr;
+}

@@ -69,6 +69,89 @@ struct LEVELBUILDER_API FLBMaterialAlias
 	TSoftObjectPtr<UMaterialInterface> Material;
 };
 
+/** 스펙에서 부르는 소품 이름(`Prop Sandbags` · 꾸미기 규칙) → 메쉬. 메쉬의 원점은 **바닥 가운데**여야 땅에 바로 선다. */
+USTRUCT(BlueprintType)
+struct LEVELBUILDER_API FLBPropMapping
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Name;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	TSoftObjectPtr<UStaticMesh> Mesh;
+
+	/** 끄면 부딪히지 않는다(덤불 · 낮은 잔해 · 쓰레기 — 발에 걸리면 걷기가 답답하다). */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	bool bCollision = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	bool bCastShadow = true;
+
+	/** 이 거리(cm) 밖에서는 안 그린다. 0이면 늘. 작은 소품은 멀리서 안 보이니 그리지 않는다(저사양). */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	float CullDistance = 0.f;
+};
+
+/**
+ * **엄폐를 무엇으로 덮나** — 스펙의 엄폐 머티리얼이 곧 뜻이다(Farmland의 `Cover high mat=Wood`는 산울타리 · 과수원, `Cover low mat=Rock`은
+ * 돌담). 같은 머티리얼 · 높이의 첫 줄이 이긴다. `Material`이 비었으면(`None`) 머티리얼을 안 적은 엄폐.
+ */
+USTRUCT(BlueprintType)
+struct LEVELBUILDER_API FLBCoverStyle
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Material;
+
+	/** 높은 엄폐(`Cover high`)용인가. */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	bool bHigh = false;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Prop;
+
+	/** `Tile` = 긴 쪽으로 이어 붙임(모래주머니 · 울타리 · 돌담 · 산울타리), `Grid` = 소품 크기 칸으로 가로 · 세로 · 높이를 채움(방벽). */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Fit = TEXT("Tile");
+
+	/** 네모난 작은 엄폐(한 변 1.6m 이하)면 이것 하나(과수원의 나무). 비우면 `Prop`대로. */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName SquareProp;
+};
+
+/** 바닥 종류마다 빈 땅에 흩을 것(풀밭 = 나무 · 덤불, 모래 = 바위 · 드문 덤불). */
+USTRUCT(BlueprintType)
+struct LEVELBUILDER_API FLBGroundSet
+{
+	GENERATED_BODY()
+
+	/** 스펙의 `Level … floor=` 이름. */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName Floor;
+
+	/** 고를 소품(여러 번 적으면 그만큼 자주). */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	TArray<FName> Props;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder", meta = (ClampMin = "0.0"))
+	float PerHectare = 20.f;
+};
+
+/** 서 있는 면(벽 · 덩어리 · 엄폐)에서만 다른 재질로(`Sand` 벽 → 흙벽돌). 바닥 그림을 벽에 깔면 모래 물결이 벽에 섰다. */
+USTRUCT(BlueprintType)
+struct LEVELBUILDER_API FLBMaterialSwap
+{
+	GENERATED_BODY()
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName From;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FName To;
+};
+
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "Level Builder"))
 class LEVELBUILDER_API ULevelBuilderSettings : public UDeveloperSettings
 {
@@ -111,8 +194,61 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
 	TArray<FName> LayerMaterials;
 
+	/** 서 있는 면에서만 바꿔 쓰는 이름(바닥 · 판은 그대로). */
+	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
+	TArray<FLBMaterialSwap> VerticalMaterials;
+
+	FName VerticalMaterial(FName Name) const
+	{
+		const FLBMaterialSwap* Swap = VerticalMaterials.FindByPredicate([Name](const FLBMaterialSwap& S) { return S.From == Name; });
+		return Swap ? Swap->To : Name;
+	}
+
 	/** 이름표에서 찾는다. 없으면 nullptr. */
 	UMaterialInterface* FindMaterial(FName Name) const;
+
+	// ---------------------------------------------------------------- 소품 · 꾸미기
+
+	/** 소품 이름표(`Prop <이름>` · 아래 꾸미기 규칙이 부르는 이름). */
+	UPROPERTY(Config, EditAnywhere, Category = "Props")
+	TArray<FLBPropMapping> Props;
+
+	const FLBPropMapping* FindProp(FName Name) const;
+
+	/**
+	 * **저절로 꾸미기** — 블록아웃 위에 소품을 얹어 맵이 "시험장"이 아니라 "장소"로 보이게. 스펙은 안 고친다(맵 열두 개가 한 번에 바뀐다).
+	 * 대칭 맵은 한쪽에서 뽑아 반대쪽에 거울로 놓는다 — 부딪히는 소품은 엄폐가 되므로 양 팀이 같아야 한다. 판마다 같은 자리(씨앗 고정).
+	 * 스펙에서 끄려면 `Level … dress=off`.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	bool bDress = true;
+
+	/** 엄폐 덮기 규칙(머티리얼 · 높이 → 소품). 맞는 규칙이 없는 엄폐는 상자 그대로. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FLBCoverStyle> CoverStyles;
+
+	const FLBCoverStyle* FindCoverStyle(FName Material, bool bHigh) const;
+
+	/** 벽 밑 잡동사니(드럼통 · 상자 · 타이어 …). 벽 길이 `ClutterEveryMeters`마다 `ClutterChance`로 하나. 문 · 계단 · 다른 것과 겹치면 안 놓는다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FName> ClutterProps;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "2.0"))
+	float ClutterEveryMeters = 7.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "0.0", ClampMax = "1.0"))
+	float ClutterChance = 0.55f;
+
+	/** 울타리 안쪽을 따라 `PerimeterEveryMeters`마다(전봇대 · 가로등을 번갈아). */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FName> PerimeterProps;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "5.0"))
+	float PerimeterEveryMeters = 25.f;
+
+	/** 바닥(`Level … floor=`)마다 빈 땅에 흩을 것. 없는 바닥(아스팔트 · 금속)은 비워 둔다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FLBGroundSet> GroundSets;
 
 	/** 층마다 색을 넣을 머티리얼 벡터 파라미터(엔진 기본 재질은 `Color`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")

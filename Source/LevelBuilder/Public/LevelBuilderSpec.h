@@ -43,6 +43,16 @@ enum class ELBShapeKind : uint8
 	Platform,
 	/** 게임 액터 — 설정(`Kinds`)의 클래스로 선다. `Base` · `Objective`도 여기다(이름만 약속). */
 	Actor,
+	/**
+	 * **소품**(`Prop Sandbags at() rot() scale()`) — 설정 `Props`의 메쉬. 이름이 `ActorKind`, 배율이 `Size`. 검사(`LB.Check`)는 안 본다 —
+	 * 모양 검사는 블록아웃이 맡고 소품은 보이는 것이다.
+	 */
+	Prop,
+	/**
+	 * **장식 상자**(건물이 펼칠 때 저절로) — 창틀 · 창턱 · 층 띠 · 처마 · 실외기. 부딪히지 않고(`NoCollision`) 검사 · 내비가 안 본다 —
+	 * 모양은 보이는 것이고 싸움의 모양은 벽이 정한다. 5cm짜리 창턱이 걸음을 막거나 저격 자리를 바꾸면 안 된다.
+	 */
+	Trim,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -74,7 +84,7 @@ struct LEVELBUILDER_API FLBShape
 	int32 Line = 0;
 	bool bMirrored = false;
 
-	bool IsGeometry() const { return Kind != ELBShapeKind::Actor; }
+	bool IsGeometry() const { return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim; }
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }
 };
@@ -93,6 +103,8 @@ struct LEVELBUILDER_API FLBLevelSpec
 	FName FloorMaterial;
 	/** `x` · `y` · `point` · 빈칸. */
 	FString Mirror;
+	/** 저절로 꾸미기(엄폐 → 모래주머니 · 벽 밑 잡동사니 · 나무) — `Level … dress=off`로 끈다(훈련장처럼 길이 정확해야 하는 맵). */
+	bool bDress = true;
 	/** 대칭 · 울타리까지 펼친 물건 전부. */
 	TArray<FLBShape> Shapes;
 

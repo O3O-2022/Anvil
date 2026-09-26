@@ -136,6 +136,10 @@ namespace LBBuilding
 		FName FloorMaterial = TEXT("Wood");
 		FName StairMaterial = TEXT("Metal");
 		FName RoofMaterial = TEXT("Rock");
+		/** 장식(창틀 · 창턱 · 띠 · 처마) — `trim=off`로 끈다. 재질: 틀은 `TrimMaterial`, 띠 · 처마 · 창턱은 `LedgeMaterial`. */
+		bool bTrim = true;
+		FName TrimMaterial = TEXT("Wood");
+		FName LedgeMaterial = TEXT("Concrete");
 	};
 
 	constexpr double Wall = 0.3;
@@ -287,6 +291,44 @@ namespace LBBuilding
 					}
 				}
 				Openings.Sort([](const FOpening& A, const FOpening& B) { return A.At < B.At; });
+				/**
+				 * **장식** — 창마다 틀(양옆 · 위), 바깥으로 튀어나온 창턱, 윗층 창 셋 중 하나 아래 실외기. 문은 틀만. 전부 `Trim`(부딪히지 않음).
+				 * 바깥 방향: 남 −Y · 북 +Y · 서 −X · 동 +X(건물 기준).
+				 */
+				if (P.bTrim)
+				{
+					const double OutSign = (Side.Name == TEXT('s') || Side.Name == TEXT('w')) ? -1.0 : 1.0;
+					auto TrimAt = [&](double Along, double Outward, double SAlong, double SOut, double Z, double SZ, FName Material)
+					{
+						if (Side.bAlongX)
+						{
+							Emit(ELBShapeKind::Trim, Along, Side.Fixed + OutSign * Outward, SAlong, SOut, Z, SZ, Material);
+						}
+						else
+						{
+							Emit(ELBShapeKind::Trim, Side.Fixed + OutSign * Outward, Along, SOut, SAlong, Z, SZ, Material);
+						}
+					};
+					int32 WindowIndex = 0;
+					for (const FOpening& O : Openings)
+					{
+						const bool bIsDoor = O.Bottom <= 0.01;
+						const double Depth = Wall + 0.06;
+						const double Half = O.Width * 0.5;
+						TrimAt(O.At - Half - 0.04, 0.0, 0.08, Depth, Z0 + O.Bottom, O.Top - O.Bottom + 0.08, P.TrimMaterial);
+						TrimAt(O.At + Half + 0.04, 0.0, 0.08, Depth, Z0 + O.Bottom, O.Top - O.Bottom + 0.08, P.TrimMaterial);
+						TrimAt(O.At, 0.0, O.Width + 0.16, Depth, Z0 + O.Top, 0.1, P.TrimMaterial);
+						if (!bIsDoor)
+						{
+							TrimAt(O.At, Wall * 0.5 + 0.06, O.Width + 0.3, 0.14, Z0 + O.Bottom - 0.07, 0.07, P.LedgeMaterial);
+							if (Floor > 0 && (WindowIndex + Floor + FMath::Abs(static_cast<int32>(Root.Line))) % 3 == 0)
+							{
+								TrimAt(O.At, Wall * 0.5 + 0.24, 0.8, 0.45, Z0 + O.Bottom - 0.75, 0.55, TEXT("Metal"));
+							}
+							++WindowIndex;
+						}
+					}
+				}
 				double Cursor = -Side.Length * 0.5;
 				auto Piece = [&](double From, double To, double Bottom, double Top)
 				{
@@ -377,6 +419,27 @@ namespace LBBuilding
 				{
 					Emit(ELBShapeKind::Platform, 0.0, 0.0, InnerW, InnerD, Top, Slab, P.FloorMaterial);
 				}
+			}
+		}
+		/**
+		 * **층 띠 · 처마** — 층이 바뀌는 선마다 바깥에 얇은 띠, 지붕 가장자리에 처마 한 줄. 네모 상자가 층을 가진 건물로 읽힌다.
+		 */
+		if (P.bTrim)
+		{
+			auto Ring = [&](double Z, double Height, double Outward)
+			{
+				Emit(ELBShapeKind::Trim, 0.0, -D * 0.5 - Outward * 0.5 + 0.02, W + Outward * 2.0, Outward + 0.04, Z, Height, P.LedgeMaterial);
+				Emit(ELBShapeKind::Trim, 0.0, D * 0.5 + Outward * 0.5 - 0.02, W + Outward * 2.0, Outward + 0.04, Z, Height, P.LedgeMaterial);
+				Emit(ELBShapeKind::Trim, -W * 0.5 - Outward * 0.5 + 0.02, 0.0, Outward + 0.04, D, Z, Height, P.LedgeMaterial);
+				Emit(ELBShapeKind::Trim, W * 0.5 + Outward * 0.5 - 0.02, 0.0, Outward + 0.04, D, Z, Height, P.LedgeMaterial);
+			};
+			for (int32 Floor = 1; Floor < Floors; ++Floor)
+			{
+				Ring(Floor * H - 0.12, 0.18, 0.06);
+			}
+			if (P.bRoof)
+			{
+				Ring(Floors * H - 0.1, 0.35, 0.14);
 			}
 		}
 		if (P.bRoof && bRoofStairs)
@@ -491,6 +554,11 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Out.bFloor = false;
 				}
+				else if (Tokens[T].StartsWith(TEXT("dress="), ESearchCase::IgnoreCase))
+				{
+					const FString Value = Tokens[T].RightChop(6);
+					Out.bDress = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
+				}
 				else if (Out.Name.IsEmpty())
 				{
 					Out.Name = Tokens[T];
@@ -533,6 +601,12 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Building.Floors = Kind == TEXT("tower") ? 8 : 2;
 			Building.bRoofAccess = Kind == TEXT("tower");
 		}
+		else if (Kind == TEXT("prop"))
+		{
+			// 소품 — 첫 낱말이 설정 `Props`의 이름, 크기 칸은 배율(1 = 모델 그대로).
+			Shape.Kind = ELBShapeKind::Prop;
+			Shape.Size = FVector::OneVector;
+		}
 		else if (Kind == TEXT("mounted"))
 		{
 			// 거치형 무기 — 설정 Kinds의 `Mounted`. 건물 위층에 두려면 `floor(n)`.
@@ -549,7 +623,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		}
 		else
 		{
-			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor)"), *Tokens[0]));
+			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop)"), *Tokens[0]));
 			continue;
 		}
 
@@ -591,6 +665,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Shape.Yaw = Nums[0];
 					Shape.bHasYaw = true;
+				}
+				else if (Key == TEXT("scale"))
+				{
+					Shape.Size = Nums.Num() >= 3 ? FVector(Nums[0], Nums[1], Nums[2]) : FVector(Nums[0]);
 				}
 				else if (Key == TEXT("radius"))
 				{
@@ -684,6 +762,18 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Building.RoofMaterial = FName(*Value);
 				}
+				else if (bBuilding && Lower == TEXT("trim"))
+				{
+					Building.bTrim = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
+				}
+				else if (bBuilding && Lower == TEXT("trimmat"))
+				{
+					Building.TrimMaterial = FName(*Value);
+				}
+				else if (bBuilding && Lower == TEXT("ledgemat"))
+				{
+					Building.LedgeMaterial = FName(*Value);
+				}
 				else
 				{
 					// 모르는 이름=값은 게임 액터의 속성이다(`bBlockWhenEnemyNear=false`).
@@ -706,9 +796,9 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				Shape.Kind = ELBShapeKind::CoverHigh;
 				Shape.Size.Z = 3.0;
 			}
-			else if (Shape.Kind == ELBShapeKind::Actor && Shape.ActorKind.IsNone())
+			else if ((Shape.Kind == ELBShapeKind::Actor || Shape.Kind == ELBShapeKind::Prop) && Shape.ActorKind.IsNone())
 			{
-				// `Actor Crate …` — 첫 낱말이 설정의 종류 이름이다.
+				// `Actor Crate …` · `Prop Sandbags …` — 첫 낱말이 설정의 종류 이름이다.
 				Shape.ActorKind = FName(*Token);
 			}
 			else if (Shape.Name.IsEmpty())
@@ -724,6 +814,11 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		if (Shape.Kind == ELBShapeKind::Actor && Shape.ActorKind.IsNone())
 		{
 			Error(TEXT("`Actor` 뒤에 종류 이름이 없다(설정의 Kinds에 적은 이름)"));
+			continue;
+		}
+		if (Shape.Kind == ELBShapeKind::Prop && Shape.ActorKind.IsNone())
+		{
+			Error(TEXT("`Prop` 뒤에 소품 이름이 없다(설정의 Props에 적은 이름)"));
 			continue;
 		}
 		if (!bBuilding && (Shape.Kind == ELBShapeKind::Wall || Shape.Kind == ELBShapeKind::Block || Shape.Kind == ELBShapeKind::Platform) && !bHasSize)
