@@ -47,6 +47,13 @@ public:
 	UFUNCTION(CallInEditor, Category = "Level Builder")
 	void Reload();
 
+	/**
+	 * 에디터: 게임 액터(본진 · 거점 · 탈것 · 거치 무기 …)를 **이 레벨에 저장되는 액터로** 세우고 `bSpawnGameplayActors`를 끈다.
+	 * 스펙을 진짜 맵(`.umap`)으로 굳힐 때 — 자리를 에디터에서 보고 옮길 수 있다. 돌려준 값은 세운 수.
+	 */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Level Builder")
+	int32 BakeGameplayActors();
+
 	const FLBLevelSpec& GetSpec() const { return Spec; }
 	const TArray<FString>& GetErrors() const { return Errors; }
 
@@ -61,6 +68,8 @@ private:
 	void ApplySpecText(const FString& Text);
 	void BuildGeometry();
 	void SpawnGameplayActors();
+	/** 게임 액터 세우기의 몸통 — `bIntoLevel`이면 에디터 레벨에 저장되는 액터로(주인 없음 · 폴더 · 이름표). */
+	int32 SpawnGameplayActorsInternal(bool bIntoLevel);
 
 	UPROPERTY(VisibleAnywhere, Category = "Level Builder")
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> BlockLayers;

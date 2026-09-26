@@ -28,6 +28,13 @@ struct LEVELBUILDER_API FLBKindMapping
 	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
 	TSoftClassPtr<AActor> ActorClass;
 
+	/**
+	 * `ActorClass`를 못 읽을 때(그 블루프린트가 없는 기계 · 아직 안 만든 에셋) 대신 세울 클래스. 블루프린트 에셋은 저장소 밖에서
+	 * 따로 오갈 수 있어서, C++ 부모를 적어 두면 에셋이 없어도 맵이 선다.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	TSoftClassPtr<AActor> FallbackClass;
+
 	/** 팀 번호를 넣을 정수 속성(없으면 비움). */
 	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
 	FName TeamProperty;

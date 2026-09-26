@@ -288,6 +288,16 @@ void ALevelBuilderInstance::BeginPlay()
 	{
 		SpawnGameplayActors();
 	}
+	/**
+	 * 레벨에 놓아 둔 인스턴스(스펙을 굳힌 `.umap`)도 내비가 있어야 AI가 걷는다. 게임 모드의 `?Level=` 길(`SpawnFromSpec`)만
+	 * 내비를 세우던 동안, 굳힌 맵에서는 AI가 제자리에 서 있었다. 경계 볼륨이 이미 있는 맵(손으로 구운 내비)은 건드리지 않는다.
+	 */
+	UWorld* World = GetWorld();
+	if (HasAuthority() && World && World->IsGameWorld() && GetDefault<ULevelBuilderSettings>()->bBuildNavigation
+		&& !TActorIterator<ANavMeshBoundsVolume>(World))
+	{
+		LBBuild::SetupNavigation(World, Spec);
+	}
 }
 
 void ALevelBuilderInstance::Reload()
@@ -440,6 +450,29 @@ void ALevelBuilderInstance::SpawnGameplayActors()
 		return;
 	}
 	bGameplaySpawned = true;
+	SpawnGameplayActorsInternal(false);
+}
+
+int32 ALevelBuilderInstance::BakeGameplayActors()
+{
+	UWorld* World = GetWorld();
+	if (!World || World->IsGameWorld())
+	{
+		UE_LOG(LogLevelBuilder, Warning, TEXT("굳히기는 에디터 레벨에서만 — 판 중에는 BeginPlay가 세운다"));
+		return 0;
+	}
+	Modify();
+	// 굳힌 뒤에는 판이 시작할 때 또 세우면 둘이 된다.
+	bSpawnGameplayActors = false;
+	const int32 Count = SpawnGameplayActorsInternal(true);
+	UE_LOG(LogLevelBuilder, Log, TEXT("굳혔다: %s — 게임 액터 %d개"), *SpecName, Count);
+	return Count;
+}
+
+int32 ALevelBuilderInstance::SpawnGameplayActorsInternal(bool bIntoLevel)
+{
+	UWorld* World = GetWorld();
+	int32 Count = 0;
 	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
 	for (const FLBShape& Shape : Spec.Shapes)
 	{
@@ -449,6 +482,10 @@ void ALevelBuilderInstance::SpawnGameplayActors()
 		}
 		const FLBKindMapping* Mapping = Settings->FindKind(Shape.ActorKind);
 		UClass* Class = Mapping ? Mapping->ActorClass.LoadSynchronous() : nullptr;
+		if (!Class && Mapping && !Mapping->FallbackClass.IsNull())
+		{
+			Class = Mapping->FallbackClass.LoadSynchronous();
+		}
 		if (!Class)
 		{
 			const FString Error = FString::Printf(TEXT("%d째 줄: `%s`를 세울 클래스가 설정(Kinds)에 없다"), Shape.Line, *Shape.ActorKind.ToString());
@@ -458,7 +495,7 @@ void ALevelBuilderInstance::SpawnGameplayActors()
 		}
 		const FTransform Transform(FRotator(0.0, Shape.Yaw, 0.0),
 			FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0 + Mapping->ZOffset));
-		AActor* Actor = World->SpawnActorDeferred<AActor>(Class, Transform, this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
+		AActor* Actor = World->SpawnActorDeferred<AActor>(Class, Transform, bIntoLevel ? nullptr : this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Actor)
 		{
 			continue;
@@ -484,6 +521,20 @@ void ALevelBuilderInstance::SpawnGameplayActors()
 			}
 		}
 		Actor->FinishSpawning(Transform);
-		SpawnedActors.Add(Actor);
+		++Count;
+		if (!bIntoLevel)
+		{
+			SpawnedActors.Add(Actor);
+			continue;
+		}
+#if WITH_EDITOR
+		// 아웃라이너에서 스펙의 어느 줄인지 알아보게 — `Base 0` · `Objective A` · `Tank (37)`.
+		const FString Label = !Shape.Name.IsEmpty() ? FString::Printf(TEXT("%s %s"), *Shape.ActorKind.ToString(), *Shape.Name)
+			: Shape.Team != INDEX_NONE ? FString::Printf(TEXT("%s %d"), *Shape.ActorKind.ToString(), Shape.Team)
+			: FString::Printf(TEXT("%s (%d)"), *Shape.ActorKind.ToString(), Shape.Line);
+		Actor->SetActorLabel(Label);
+		Actor->SetFolderPath(*FString::Printf(TEXT("LevelBuilder/%s"), *Shape.ActorKind.ToString()));
+#endif
 	}
+	return Count;
 }
