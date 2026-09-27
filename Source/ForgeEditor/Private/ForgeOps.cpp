@@ -1137,7 +1137,8 @@ namespace ForgeOps
 							continue;
 						}
 						++Shown;
-						Say(FString::Printf(TEXT("#%d %s [%s] %s"), MyIndex, *Node->NodeGuid.ToString().Left(8), *Graph->GetName(), *Title));
+						// 자리(x, y)도 — 노드를 바꿔 끼울 때 새 노드를 옛 자리에 놓으려고(`BP.AddCall … x y`).
+						Say(FString::Printf(TEXT("#%d %s [%s] %s @(%d,%d)"), MyIndex, *Node->NodeGuid.ToString().Left(8), *Graph->GetName(), *Title, Node->NodePosX, Node->NodePosY));
 						for (const UEdGraphPin* Pin : Node->Pins)
 						{
 							if (!Pin || Pin->bHidden)
