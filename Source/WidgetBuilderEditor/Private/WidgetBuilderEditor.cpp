@@ -2212,6 +2212,22 @@ namespace WB
 		{
 			Frame = BuildFrame(Blueprint, RootPanel, Parent);
 		}
+		else if (Frame.Body && bSpecLaidOut && Frame.Body->GetChildrenCount() == 0)
+		{
+			// **명세로 짠 창에 빈 자동 틀이 얹혀 있으면 걷어 낸다.** `WB.AutoUpdateAll`이 명세 여부를 안 넘겨서 명세 창(관리자 · 모드)
+			// 위에 흐린 판 · 제목 · 빈 스크롤이 한 겹 더 떠 창이 두 겹으로 보였다. 틀의 맨 위 조각(루트의 자식)을 통째로 버린다.
+			UWidget* Top = Frame.Body;
+			while (Top && Top->GetParent() && Top->GetParent() != RootPanel)
+			{
+				Top = Top->GetParent();
+			}
+			if (Top && Top->GetParent() == RootPanel && Top->GetName().StartsWith(TEXT("Auto")))
+			{
+				Say(FString::Printf(TEXT("%s: 명세 창에 얹힌 빈 자동 틀(%s)을 걷어 낸다"), *Blueprint->GetName(), *Top->GetName()));
+				Discard(Tree, Top);
+			}
+			Frame = FAutoFrame();
+		}
 
 		const TArray<FObjectProperty*> Binds = BindProperties(Parent);
 		int32 Added = 0;
@@ -3891,7 +3907,8 @@ namespace WB
 		{
 			for (const TPair<UClass*, UWidgetBlueprint*>& Pair : Made)
 			{
-				Scaffold(Pair.Value, Pass == 0);
+				// 명세가 있는 창은 명세가 배치의 주인이다 — 자동 틀을 짓지 않는다(`Scaffold`의 bSpecLaidOut).
+				Scaffold(Pair.Value, Pass == 0, !FindLayoutFile(Pair.Key).IsEmpty());
 			}
 		}
 		if (Retyped > 0)
