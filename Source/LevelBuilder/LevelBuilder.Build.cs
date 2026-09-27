@@ -22,7 +22,9 @@ public class LevelBuilder : ModuleRules
 			"ImageWrapper",
 			// 스펙으로 세운 맵에 내비메시를 판 중에 굽는다(에디터에서 구운 것이 없다).
 			"NavigationSystem",
-			"PhysicsCore"
+			"PhysicsCore",
+			// 지형(`Terrain` 줄) — 판 중에 높이 격자를 메쉬 · 충돌로 세운다(랜드스케이프는 판 중에 못 만든다).
+			"ProceduralMeshComponent"
 		});
 	}
 }

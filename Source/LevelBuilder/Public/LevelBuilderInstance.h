@@ -55,6 +55,9 @@ public:
 	int32 BakeGameplayActors();
 
 	const FLBLevelSpec& GetSpec() const { return Spec; }
+
+	/** 지형 높이(cm, 이 액터 기준) — 지형이 없거나 맵 밖이면 0. 소품 · 게임 액터를 땅에 앉힐 때. */
+	float GetTerrainHeight(const FVector2D& LocalCm) const;
 	const TArray<FString>& GetErrors() const { return Errors; }
 
 private:
@@ -95,6 +98,14 @@ private:
 
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<AActor>> SpawnedActors;
+
+	/** 지형 메쉬(`Terrain` 줄) — 스펙에서 다시 지어진다(같은 씨앗이면 같은 땅 — 손님도 스스로 짓는다). */
+	UPROPERTY(Transient)
+	TObjectPtr<class UProceduralMeshComponent> TerrainMesh;
+	TArray<float> TerrainHeights;
+	int32 TerrainNX = 0;
+	int32 TerrainNY = 0;
+	void BuildTerrain();
 
 	FLBLevelSpec Spec;
 	TArray<FString> Errors;

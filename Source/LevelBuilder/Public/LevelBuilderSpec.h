@@ -105,6 +105,20 @@ struct LEVELBUILDER_API FLBLevelSpec
 	FString Mirror;
 	/** 저절로 꾸미기(엄폐 → 모래주머니 · 벽 밑 잡동사니 · 나무) — `Level … dress=off`로 끈다(훈련장처럼 길이 정확해야 하는 맵). */
 	bool bDress = true;
+
+	/**
+	 * **지형**(`Terrain height(14) scale(120) seed(3) cell(5) clear(18) edge(30) mat=Grass`) — 평평한 바닥 대신 언덕 · 골짜기. 본진 ·
+	 * 거점 · 건물 · 물건 · 탈것 자리 둘레(`clear` m)와 맵 가장자리(`edge` m)는 평평하게 누른다 — 건물이 언덕에 박히거나 뜨지 않게, 울타리
+	 * 벽이 땅에 묻히지 않게. 대칭 맵이면 지형도 대칭(공정성). 없으면 예전처럼 평평한 판.
+	 */
+	bool bTerrain = false;
+	double TerrainHeight = 12.0;
+	double TerrainScale = 120.0;
+	int32 TerrainSeed = 1;
+	double TerrainCell = 5.0;
+	double TerrainClear = 18.0;
+	double TerrainEdge = 30.0;
+	FName TerrainMaterial;
 	/** 대칭 · 울타리까지 펼친 물건 전부. */
 	TArray<FLBShape> Shapes;
 

@@ -2,6 +2,7 @@
 
 #include "LevelBuilderInstance.h"
 
+#include "ProceduralMeshComponent.h"
 #include "AI/NavigationSystemBase.h"
 #include "Components/BrushComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -174,8 +175,11 @@ namespace LBBuild
 		FKBoxElem Box;
 		Box.X = Spec.Size.X * 100.0 + 200.0;
 		Box.Y = Spec.Size.Y * 100.0 + 200.0;
-		Box.Z = (Top + 4.0) * 100.0;
-		Box.Center = FVector(0.0, 0.0, Box.Z * 0.5 - 200.0);
+		// 지형이 있으면 골짜기(아래) · 언덕(위)까지 담는다.
+		const double Below = Spec.bTerrain ? Spec.TerrainHeight + 2.0 : 2.0;
+		Top = Spec.bTerrain ? FMath::Max(Top, Spec.TerrainHeight) : Top;
+		Box.Z = (Top + 4.0 + Below) * 100.0;
+		Box.Center = FVector(0.0, 0.0, Box.Z * 0.5 - Below * 100.0);
 		Body->AggGeom.BoxElems.Add(Box);
 		Brush->BrushBodySetup = Body;
 		Brush->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -441,7 +445,8 @@ void ALevelBuilderInstance::BuildGeometry()
 		return;
 	}
 	// 바닥 — 두께를 두는 이유: 얇은 판은 빠르게 구르거나 떨어질 때 뚫고 내려간다.
-	if (Spec.bFloor && BlockLayers.IsValidIndex(LBBuild::Floor))
+	BuildTerrain();
+	if (Spec.bFloor && !Spec.bTerrain && BlockLayers.IsValidIndex(LBBuild::Floor))
 	{
 		FLBShape Floor;
 		Floor.Center = FVector2D::ZeroVector;
@@ -539,7 +544,8 @@ int32 ALevelBuilderInstance::SpawnGameplayActorsInternal(bool bIntoLevel)
 			continue;
 		}
 		const FTransform Transform(FRotator(0.0, Shape.Yaw, 0.0),
-			FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0 + Mapping->ZOffset));
+			FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0 + Mapping->ZOffset
+				+ GetTerrainHeight(FVector2D(Shape.Center.X * 100.0, Shape.Center.Y * 100.0))));
 		AActor* Actor = World->SpawnActorDeferred<AActor>(Class, Transform, bIntoLevel ? nullptr : this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Actor)
 		{
@@ -1037,7 +1043,10 @@ void ALevelBuilderInstance::BuildProps()
 	{
 		if (UInstancedStaticMeshComponent* Layer = GetPropLayer(Item.Prop))
 		{
-			Layer->AddInstance(Item.Transform);
+			// 지형 위에 앉힌다(평평하게 누른 곳은 0이라 예전과 같다).
+			FTransform OnGround = Item.Transform;
+			OnGround.AddToTranslation(FVector(0.0, 0.0, GetTerrainHeight(FVector2D(OnGround.GetLocation()))));
+			Layer->AddInstance(OnGround);
 			Counts.FindOrAdd(Item.Prop)++;
 		}
 	}
@@ -1050,4 +1059,189 @@ void ALevelBuilderInstance::BuildProps()
 		}
 		UE_LOG(LogLevelBuilder, Log, TEXT("%s 소품 %d개 — %s"), *Spec.Name, Items.Num(), *Summary);
 	}
+}
+
+// ============================================================================ 지형
+
+namespace LBTerrain
+{
+	/** 여러 겹 펄린 잡음(-1~1 근처) — 큰 언덕에 작은 기복을 얹는다. */
+	float Fbm(float X, float Y, int32 Seed)
+	{
+		const float Offset = static_cast<float>(Seed) * 37.13f;
+		float Sum = 0.f;
+		float Amplitude = 1.f;
+		float Frequency = 1.f;
+		float Norm = 0.f;
+		for (int32 Octave = 0; Octave < 4; ++Octave)
+		{
+			Sum += Amplitude * FMath::PerlinNoise2D(FVector2D(X * Frequency + Offset, Y * Frequency - Offset * 0.7f));
+			Norm += Amplitude;
+			Amplitude *= 0.5f;
+			Frequency *= 2.03f;
+		}
+		return Sum / Norm;
+	}
+
+	/** 대칭 맵이면 대칭 자리로 접는다 — 양 편이 같은 땅을 얻게(공정성). */
+	FVector2D Fold(FVector2D P, const FString& Mirror)
+	{
+		if (Mirror == TEXT("x")) { P.X = FMath::Abs(P.X); }
+		else if (Mirror == TEXT("y")) { P.Y = FMath::Abs(P.Y); }
+		else if (Mirror == TEXT("point") && (P.X < 0.0 || (P.X == 0.0 && P.Y < 0.0))) { P = -P; }
+		return P;
+	}
+
+	/** 점에서 모양(돌린 상자 · 원)까지 평면 거리(m, 안이면 0). */
+	double DistanceToShape(const FVector2D& P, const FLBShape& Shape)
+	{
+		// 폭 · 길이를 가진 게임 액터(물 — `Width=16 Length=140`)는 그 직사각형 — 원 6m로만 눌렀다면 강 한가운데에 언덕이 솟았다.
+		if (Shape.Kind == ELBShapeKind::Actor && Shape.Props.Contains(TEXT("Width")) && Shape.Props.Contains(TEXT("Length")))
+		{
+			const double HalfW = FCString::Atod(*Shape.Props[TEXT("Width")]) * 0.5;
+			const double HalfL = FCString::Atod(*Shape.Props[TEXT("Length")]) * 0.5;
+			const FVector2D Local = (P - Shape.Center).GetRotated(-Shape.Yaw);
+			const double Dx = FMath::Max(0.0, FMath::Abs(Local.X) - HalfW);
+			const double Dy = FMath::Max(0.0, FMath::Abs(Local.Y) - HalfL);
+			return FMath::Sqrt(Dx * Dx + Dy * Dy);
+		}
+		// 게임 액터(본진 · 거점 · 탈것 · 거치 무기)는 원 — 반지름이 없으면 6m(탈것 한 대가 평평한 땅에 설 만큼).
+		if (Shape.Kind == ELBShapeKind::Actor)
+		{
+			const double Radius = Shape.Radius > 0.0 ? Shape.Radius : 6.0;
+			return FMath::Max(0.0, FVector2D::Distance(P, Shape.Center) - Radius);
+		}
+		const FVector2D Local = (P - Shape.Center).GetRotated(-Shape.Yaw);
+		const double Dx = FMath::Max(0.0, FMath::Abs(Local.X) - Shape.Size.X * 0.5);
+		const double Dy = FMath::Max(0.0, FMath::Abs(Local.Y) - Shape.Size.Y * 0.5);
+		return FMath::Sqrt(Dx * Dx + Dy * Dy);
+	}
+}
+
+void ALevelBuilderInstance::BuildTerrain()
+{
+	TerrainHeights.Reset();
+	TerrainNX = TerrainNY = 0;
+	if (!Spec.bTerrain || Spec.TerrainHeight <= 0.0)
+	{
+		if (TerrainMesh)
+		{
+			TerrainMesh->ClearAllMeshSections();
+		}
+		return;
+	}
+	if (!TerrainMesh)
+	{
+		TerrainMesh = NewObject<UProceduralMeshComponent>(this, TEXT("TerrainMesh"), RF_Transient);
+		TerrainMesh->SetupAttachment(GetRootComponent());
+		TerrainMesh->bUseComplexAsSimpleCollision = true;
+		TerrainMesh->SetCollisionProfileName(TEXT("BlockAll"));
+		TerrainMesh->SetCanEverAffectNavigation(true);
+		TerrainMesh->RegisterComponent();
+	}
+	const double Cell = Spec.TerrainCell;
+	TerrainNX = FMath::Max(2, FMath::CeilToInt(Spec.Size.X / Cell) + 1);
+	TerrainNY = FMath::Max(2, FMath::CeilToInt(Spec.Size.Y / Cell) + 1);
+	const FVector2D Half = Spec.Size * 0.5;
+
+	/**
+	 * **누를 곳** — 게임 모양(본진 · 거점 · 건물 · 벽 · 엄폐 · 게임 액터 · 판) 둘레 `clear` m와 가장자리 `edge` m는 0으로 눌러 평평하게.
+	 * 소품은 빼고 셈한다(소품은 지형 위에 앉는다 — 나무가 언덕에 선다). 매끄럽게(스무드스텝) 이어져 턱이 안 생긴다.
+	 */
+	TArray<const FLBShape*> Solid;
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim)
+		{
+			Solid.Add(&Shape);
+		}
+	}
+	TerrainHeights.SetNumUninitialized(TerrainNX * TerrainNY);
+	for (int32 Y = 0; Y < TerrainNY; ++Y)
+	{
+		for (int32 X = 0; X < TerrainNX; ++X)
+		{
+			const FVector2D P(-Half.X + X * Cell, -Half.Y + Y * Cell);
+			const FVector2D Q = LBTerrain::Fold(P, Spec.Mirror) / FMath::Max(1.0, Spec.TerrainScale);
+			float Height = static_cast<float>(Spec.TerrainHeight) * LBTerrain::Fbm(static_cast<float>(Q.X), static_cast<float>(Q.Y), Spec.TerrainSeed);
+			double Nearest = TNumericLimits<double>::Max();
+			for (const FLBShape* Shape : Solid)
+			{
+				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape));
+				if (Nearest <= 0.0)
+				{
+					break;
+				}
+			}
+			const double Edge = FMath::Min(Half.X - FMath::Abs(P.X), Half.Y - FMath::Abs(P.Y));
+			const float Clear = Spec.TerrainClear > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Nearest / Spec.TerrainClear)) : 1.f;
+			const float EdgeFade = Spec.TerrainEdge > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Edge / Spec.TerrainEdge)) : 1.f;
+			TerrainHeights[Y * TerrainNX + X] = Height * Clear * EdgeFade * 100.f;
+		}
+	}
+
+	TArray<FVector> Vertices;
+	TArray<int32> Triangles;
+	TArray<FVector> Normals;
+	TArray<FVector2D> UVs;
+	TArray<FProcMeshTangent> Tangents;
+	Vertices.Reserve(TerrainNX * TerrainNY);
+	for (int32 Y = 0; Y < TerrainNY; ++Y)
+	{
+		for (int32 X = 0; X < TerrainNX; ++X)
+		{
+			Vertices.Add(FVector((-Half.X + X * Cell) * 100.0, (-Half.Y + Y * Cell) * 100.0, TerrainHeights[Y * TerrainNX + X]));
+			UVs.Add(FVector2D(X * Cell / 4.0, Y * Cell / 4.0));
+			// 법선 — 이웃 높이 차로(중앙 차분).
+			const float L = TerrainHeights[Y * TerrainNX + FMath::Max(0, X - 1)];
+			const float R = TerrainHeights[Y * TerrainNX + FMath::Min(TerrainNX - 1, X + 1)];
+			const float D = TerrainHeights[FMath::Max(0, Y - 1) * TerrainNX + X];
+			const float U = TerrainHeights[FMath::Min(TerrainNY - 1, Y + 1) * TerrainNX + X];
+			Normals.Add(FVector(L - R, D - U, 2.0 * Cell * 100.0).GetSafeNormal());
+		}
+	}
+	Triangles.Reserve((TerrainNX - 1) * (TerrainNY - 1) * 6);
+	for (int32 Y = 0; Y < TerrainNY - 1; ++Y)
+	{
+		for (int32 X = 0; X < TerrainNX - 1; ++X)
+		{
+			const int32 I = Y * TerrainNX + X;
+			// 위에서 보아 시계 방향이 엔진의 앞면(왼손 좌표).
+			Triangles.Append({ I, I + TerrainNX, I + 1, I + 1, I + TerrainNX, I + TerrainNX + 1 });
+		}
+	}
+	TerrainMesh->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
+	const FName MaterialName = !Spec.TerrainMaterial.IsNone() ? Spec.TerrainMaterial : Spec.FloorMaterial;
+	if (UMaterialInterface* Material = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName))
+	{
+		TerrainMesh->SetMaterial(0, Material);
+	}
+	// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
+	TerrainMesh->UpdateBounds();
+	FNavigationSystem::UpdateComponentData(*TerrainMesh);
+	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 지형 %dx%d(칸 %.0fm, 높이 %.0fm, 씨앗 %d)"), *Spec.Name, TerrainNX, TerrainNY, Cell, Spec.TerrainHeight, Spec.TerrainSeed);
+}
+
+float ALevelBuilderInstance::GetTerrainHeight(const FVector2D& LocalCm) const
+{
+	if (TerrainNX < 2 || TerrainNY < 2 || TerrainHeights.Num() != TerrainNX * TerrainNY)
+	{
+		return 0.f;
+	}
+	const double Cell = Spec.TerrainCell * 100.0;
+	const double Fx = (LocalCm.X + Spec.Size.X * 50.0) / Cell;
+	const double Fy = (LocalCm.Y + Spec.Size.Y * 50.0) / Cell;
+	if (Fx < 0.0 || Fy < 0.0 || Fx > TerrainNX - 1 || Fy > TerrainNY - 1)
+	{
+		return 0.f;
+	}
+	const int32 X0 = FMath::Min(FMath::FloorToInt(Fx), TerrainNX - 2);
+	const int32 Y0 = FMath::Min(FMath::FloorToInt(Fy), TerrainNY - 2);
+	const float Ax = static_cast<float>(Fx - X0);
+	const float Ay = static_cast<float>(Fy - Y0);
+	const float H00 = TerrainHeights[Y0 * TerrainNX + X0];
+	const float H10 = TerrainHeights[Y0 * TerrainNX + X0 + 1];
+	const float H01 = TerrainHeights[(Y0 + 1) * TerrainNX + X0];
+	const float H11 = TerrainHeights[(Y0 + 1) * TerrainNX + X0 + 1];
+	return FMath::Lerp(FMath::Lerp(H00, H10, Ax), FMath::Lerp(H01, H11, Ax), Ay);
 }

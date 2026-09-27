@@ -567,6 +567,35 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			continue;
 		}
 
+		if (Kind == TEXT("terrain"))
+		{
+			Out.bTerrain = true;
+			for (int32 T = 1; T < Tokens.Num(); ++T)
+			{
+				FString Key, Args;
+				TArray<double> Nums;
+				if (LBParse::SplitCall(Tokens[T], Key, Args) && LBParse::Numbers(Args, Nums) && Nums.Num() > 0)
+				{
+					if (Key == TEXT("height")) { Out.TerrainHeight = FMath::Clamp(Nums[0], 0.0, 200.0); }
+					else if (Key == TEXT("scale")) { Out.TerrainScale = FMath::Max(10.0, Nums[0]); }
+					else if (Key == TEXT("seed")) { Out.TerrainSeed = FMath::RoundToInt(Nums[0]); }
+					else if (Key == TEXT("cell")) { Out.TerrainCell = FMath::Clamp(Nums[0], 1.0, 50.0); }
+					else if (Key == TEXT("clear")) { Out.TerrainClear = FMath::Max(0.0, Nums[0]); }
+					else if (Key == TEXT("edge")) { Out.TerrainEdge = FMath::Max(0.0, Nums[0]); }
+					else { Error(FString::Printf(TEXT("`Terrain`이 모르는 `%s`"), *Key)); }
+				}
+				else if (Tokens[T].StartsWith(TEXT("mat="), ESearchCase::IgnoreCase))
+				{
+					Out.TerrainMaterial = FName(*Tokens[T].RightChop(4));
+				}
+				else
+				{
+					Error(FString::Printf(TEXT("`Terrain`의 `%s`를 못 읽었다"), *Tokens[T]));
+				}
+			}
+			continue;
+		}
+
 		FLBShape Shape;
 		Shape.Line = LineNo;
 		bool bHasSize = false;
