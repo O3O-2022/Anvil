@@ -995,6 +995,13 @@ namespace WB
 				Image->SetBrushFromTexture(Icon, true);
 				Image->SetColorAndOpacity(FLinearColor::White);
 			}
+			else if (GetDefault<UWidgetBuilderSettings>()->ColorBlockNames.ContainsByPredicate(
+				[&Name](const FString& Part) { return Name.Contains(Part, ESearchCase::IgnoreCase); }))
+			{
+				// 색 칸 — 흰 판으로 보이게. 색은 코드가 `Set Color And Opacity`로 칠한다(흰 판 × 색 = 그 색).
+				Image->SetBrush(RoundedBrush(FLinearColor::White, 2.f));
+				Image->SetDesiredSizeOverride(FVector2D(24.f, 24.f));
+			}
 			else
 			{
 				// **그림이 없으면 아예 안 보이게 접는다.**

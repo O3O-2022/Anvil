@@ -30,6 +30,15 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Assets", meta = (ContentDir))
 	FString DefaultFolder = TEXT("/Game/UI/Widgets");
 
+	/**
+	 * **색만 칠해 쓰는 Image의 이름 조각.** 새로 만드는 Image는 아이콘이 없으면 접는데(빈 칸마다 회색 네모가 뜨지 않게), 이 낱말이 이름에 있으면
+	 * 흰 판으로 **보이게** 둔다 — 코드가 색을 칠해 쓰는 칸(부위 실루엣 · 팀 색 판 · 점 · 눈금)이다. 게임의 런타임 테마가 같은 목록으로 살리는데
+	 * 빌더가 모르고 접어서, 하드코어 부위 실루엣 일곱 칸이 게임에서 안 보였다.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Assets")
+	TArray<FString> ColorBlockNames = { TEXT("Color"), TEXT("Fill"), TEXT("Bar"), TEXT("Tick"), TEXT("Marker"), TEXT("Flag"), TEXT("Dot"),
+		TEXT("Block"), TEXT("Indicator"), TEXT("Strip") };
+
 	/** 이름으로 아이콘 그림을 찾을 폴더들(`HealthIcon` → `T_Icon_Health` · `Icon_Health` · `Health`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Assets")
 	TArray<FString> IconFolders = { TEXT("/Game/UI/Icons") };
