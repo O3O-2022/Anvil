@@ -476,6 +476,57 @@ int32 FLBLevelSpec::CountActors(FName Kind) const
 	return Count;
 }
 
+namespace LBWallTrim
+{
+	/**
+	 * **홀로 선 벽에 갓돌 · 밑단 · 기둥을 두른다**(전부 `Trim` — 부딪히지 않고 검사 · 내비가 안 본다).
+	 *
+	 * 울타리와 스펙의 `Wall`은 늘린 상자 하나라, 재질을 입혀도 **판자 한 장**으로 읽혔다(레벨빌더.md "아직 없는 것 — 예쁜 조각").
+	 * 벽 윗면을 덮는 갓돌(조금 넓고 얇은 판), 땅에 닿는 밑단, 몇 m마다 조금 튀어나온 기둥이 있으면 같은 상자가 **쌓아 올린 담**이 된다.
+	 * 싸움의 모양은 벽 상자가 정하고 이것은 보이기만 한다 — 기둥 16cm가 엄폐나 걸음을 바꾸면 안 된다.
+	 * 건물 벽은 건물이 따로 두른다(층 띠 · 처마). 낮은 벽(1.2m 밑)은 엄폐라 두르지 않는다.
+	 */
+	void Emit(const FLBShape& Wall, double PilasterEvery, TArray<FLBShape>& Out)
+	{
+		if (Wall.Kind != ELBShapeKind::Wall || Wall.Size.Z < 1.2)
+		{
+			return;
+		}
+		const bool bAlongX = Wall.Size.X >= Wall.Size.Y;
+		const double Length = bAlongX ? Wall.Size.X : Wall.Size.Y;
+		const double Thick = bAlongX ? Wall.Size.Y : Wall.Size.X;
+		if (Length < 2.0)
+		{
+			return;
+		}
+		const double Rad = FMath::DegreesToRadians(Wall.Yaw);
+		const FVector2D AxisX(FMath::Cos(Rad), FMath::Sin(Rad));
+		const FVector2D AxisY(-AxisX.Y, AxisX.X);
+		const FVector2D Dir = bAlongX ? AxisX : AxisY;
+		auto Piece = [&](double Along, double SAlong, double SThick, double Z, double SZ)
+		{
+			FLBShape T = Wall;
+			T.Kind = ELBShapeKind::Trim;
+			T.Center = Wall.Center + Dir * Along;
+			T.Size = bAlongX ? FVector(SAlong, SThick, SZ) : FVector(SThick, SAlong, SZ);
+			T.Z = Z;
+			// 콘크리트 — 회벽 · 흙벽돌 어느 벽에도 갓돌 · 기둥은 굳은 돌이 어울린다.
+			T.Material = TEXT("Rock");
+			T.Props.Reset();
+			T.Name.Reset();
+			Out.Add(T);
+		};
+		Piece(0.0, Length + 0.1, Thick + 0.12, Wall.Top(), 0.1);
+		Piece(0.0, Length + 0.02, Thick + 0.08, Wall.Z, 0.28);
+		const int32 Spans = FMath::Max(1, FMath::RoundToInt(Length / FMath::Max(1.0, PilasterEvery)));
+		for (int32 I = 0; I <= Spans; ++I)
+		{
+			const double At = FMath::Clamp(-Length * 0.5 + Length * I / Spans, -Length * 0.5 + 0.18, Length * 0.5 - 0.18);
+			Piece(At, 0.36, Thick + 0.16, Wall.Z, Wall.Size.Z);
+		}
+	}
+}
+
 bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<FString>& OutErrors)
 {
 	Out = FLBLevelSpec();
@@ -869,6 +920,11 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			continue;
 		}
 		Authored.Add(Shape);
+		// 장식도 원본 옆에 두어 대칭이 같이 펼친다(양 편의 담이 똑같이 생긴다).
+		if (Out.bDress)
+		{
+			LBWallTrim::Emit(Shape, 4.0, Authored);
+		}
 	}
 
 	if (!bHeader)
@@ -907,6 +963,11 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Wall.Center = Centers[Side];
 			Wall.Size = Sizes[Side];
 			Out.Shapes.Add(Wall);
+			// 울타리는 길어서 기둥을 성기게(6m) — 1km 맵 한 변에 기둥 170개면 인스턴스로 싸다.
+			if (Out.bDress)
+			{
+				LBWallTrim::Emit(Wall, 6.0, Out.Shapes);
+			}
 		}
 	}
 	return OutErrors.Num() == 0;

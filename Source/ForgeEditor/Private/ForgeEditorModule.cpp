@@ -113,7 +113,7 @@ namespace
 			{
 				TSharedPtr<SForgeWorkbench> Bench = SForgeWorkbench::Last.Pin();
 				TArray<FColor> Colors;
-				FIntVector Size;
+				FIntVector Size(0, 0, 0);
 				if (!Bench.IsValid() || !FSlateApplication::Get().TakeScreenshot(Bench.ToSharedRef(), Colors, Size) || Size.X <= 0)
 				{
 					ForgeOps::Warn(TEXT("Forge.Shot: 작업대를 못 찍었다"));
