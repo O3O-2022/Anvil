@@ -4,6 +4,7 @@
 #include "WidgetBuilderPanel.h"
 
 #include "WidgetBuilderApi.h"
+#include "WidgetBuilderSettings.h"
 
 #include "Blueprint/WidgetTree.h"
 #include "Components/PanelWidget.h"
@@ -38,6 +39,8 @@ namespace
 void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 {
 	Theme = WBApi::CurrentThemeName();
+	Prefix = GetDefault<UWidgetBuilderSettings>()->DefaultPrefix;
+	Folder = GetDefault<UWidgetBuilderSettings>()->DefaultFolder;
 
 	// 빌더가 찍는 말을 그대로 받아 아래 로그 칸에 쌓는다. 출력 로그를 따로 열어 두지 않아도 되게.
 	LogHandle = WBApi::OnLog().AddLambda([this](const FString& Message, bool bWarning)

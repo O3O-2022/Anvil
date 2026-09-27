@@ -52,4 +52,8 @@ public:
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Automation")
 	FString RequestFile = TEXT("Saved/ForgeRequest.txt");
+
+	/** 작업대 "콘솔" 탭이 Display 줄까지 받아 보여 줄 로그 분류(게임 모듈의 것 — 예: `LogMyGame`). 경고 · 오류는 분류와 상관없이 다 보인다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Console")
+	TArray<FName> ConsoleLogCategories;
 };

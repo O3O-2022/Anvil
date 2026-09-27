@@ -1,4 +1,5 @@
 #include "SForgeWorkbench.h"
+#include "ForgeSettings.h"
 
 #include "ForgeBalance.h"
 #include "ForgeOps.h"
@@ -724,13 +725,18 @@ public:
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
 		static const FName Wanted[] = { TEXT("LogWidgetBuilder"), TEXT("LogLevelBuilder"), TEXT("LogLevelBuilderCmd"), TEXT("LogPython"),
-			TEXT("LogForgeData"), TEXT("LogCombatBox") };
+			TEXT("LogForgeData") };
 		if (!IsInGameThread() || bInside)
 		{
 			return;
 		}
 		bool bWanted = Verbosity <= ELogVerbosity::Warning && Category != TEXT("LogForge");
 		for (const FName& Name : Wanted)
+		{
+			bWanted |= Category == Name && Verbosity <= ELogVerbosity::Display;
+		}
+		// 게임 모듈의 로그(예: `LogMyGame`)는 설정에서 — 예전에는 한 게임의 이름이 여기 박혀 있었다.
+		for (const FName& Name : GetDefault<UForgeSettings>()->ConsoleLogCategories)
 		{
 			bWanted |= Category == Name && Verbosity <= ELogVerbosity::Display;
 		}

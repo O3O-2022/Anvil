@@ -70,8 +70,9 @@ private:
 	FReply OnWrapClicked();
 	FReply OnMoveClicked(int32 Delta);
 
-	FString Prefix = TEXT("CB");
-	FString Folder = TEXT("/Game/HUD");
+	/** 창의 칸 — 처음 값은 프로젝트 설정(Widget Builder)에서. */
+	FString Prefix;
+	FString Folder;
 	FString Theme = TEXT("Tarkov");
 	FString RawCommand;
 	/** `WB.Add`로 넣을 종류. 비우면 Text Block. */

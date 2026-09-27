@@ -60,6 +60,7 @@
 #include "Layout/Margin.h"
 #include "Engine/Texture2D.h"
 #include "Misc/ConfigCacheIni.h"
+#include "WidgetBuilderSettings.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PackageName.h"
 #include "Modules/ModuleManager.h"
@@ -91,7 +92,11 @@ namespace WB
 	/** `WB.Use`로 고른 대상. 없으면 마지막으로 연 위젯 블루프린트 편집기. */
 	TWeakObjectPtr<UWidgetBlueprint> GCurrent;
 
-	const FString DefaultFolder(TEXT("/Game/HUD"));
+	/** 새 위젯 블루프린트 폴더 — 프로젝트 설정 ▸ Widget Builder(예전에는 `/Game/HUD`가 박혀 있었다). */
+	FString DefaultFolder()
+	{
+		return GetDefault<UWidgetBuilderSettings>()->DefaultFolder;
+	}
 
 	void Say(const FString& Message)
 	{
@@ -104,6 +109,21 @@ namespace WB
 	{
 		UE_LOG(LogWidgetBuilder, Warning, TEXT("%s"), *Message);
 		WBApi::OnLog().Broadcast(Message, true);
+	}
+
+	/**
+	 * 명령 인자 → 설정의 기본 접두어. **둘 다 비면 아무 클래스와도 안 맞는 글자를 돌려준다** — 빈 접두어는 `StartsWith`가 모든
+	 * 위젯(엔진 · 플러그인 것까지)에 참이라, 그대로 두면 `WB.AutoAll`이 엔진 위젯마다 블루프린트를 만든다.
+	 */
+	FString ResolvePrefix(const FString& Arg)
+	{
+		const FString Prefix = UWidgetBuilderSettings::ResolvePrefix(Arg);
+		if (Prefix.IsEmpty())
+		{
+			Warn(TEXT("접두어가 없다 — 명령에 주거나(WB.AutoAll XY) 프로젝트 설정 ▸ 플러그인 ▸ Widget Builder ▸ Default Prefix를 채운다."));
+			return TEXT("<unset>");
+		}
+		return Prefix;
 	}
 
 	/** 콘솔이 공백으로 자른 인자를 다시 붙여 따옴표를 살린다(`"체력 100"`을 한 값으로). */
@@ -514,7 +534,7 @@ namespace WB
 		{
 			return Cached.Get();
 		}
-		const FString PackageName = (Folder.IsEmpty() ? DefaultFolder : Folder) / TEXT("Fonts/F_UI");
+		const FString PackageName = (Folder.IsEmpty() ? DefaultFolder() : Folder) / TEXT("Fonts/F_UI");
 		if (UFont* Existing = LoadObject<UFont>(nullptr, *(PackageName + TEXT(".F_UI")), nullptr, LOAD_NoWarn | LOAD_Quiet))
 		{
 			Cached = Existing;
@@ -566,7 +586,7 @@ namespace WB
 	/** 자동으로 만드는 글자가 쓸 글꼴. 만들어 둔 UI 글꼴이 없으면 엔진 기본. */
 	FSlateFontInfo UiFontInfo(int32 Size, bool bBold)
 	{
-		UFont* Font = EnsureUiFont(DefaultFolder);
+		UFont* Font = EnsureUiFont(DefaultFolder());
 		FSlateFontInfo Info = Font ? FSlateFontInfo(Font, static_cast<float>(Size), bBold ? TEXT("Bold") : TEXT("Regular"))
 		                           : FCoreStyle::GetDefaultFontStyle(bBold ? "Bold" : "Regular", Size);
 		if (GTheme.bTextOutline)
@@ -581,7 +601,7 @@ namespace WB
 	/** 이미 있는 글자 위젯도 UI 글꼴로 바꾼다(크기는 그대로). 한글이 네모로 나오던 것이 고쳐진다. */
 	int32 ApplyUiFont(UWidgetBlueprint* Blueprint)
 	{
-		UFont* Font = EnsureUiFont(DefaultFolder);
+		UFont* Font = EnsureUiFont(DefaultFolder());
 		if (!Font || !Blueprint->WidgetTree)
 		{
 			return 0;
@@ -755,11 +775,10 @@ namespace WB
 		{
 			return nullptr;
 		}
-		static const TCHAR* Folders[] = { TEXT("/Game/UI/Icons"), TEXT("/Game/HUD/Icons") };
-		for (const TCHAR* Folder : Folders)
+		for (const FString& Folder : GetDefault<UWidgetBuilderSettings>()->IconFolders)
 		{
 			TArray<FAssetData> Assets;
-			Registry().GetAssetsByPath(FName(Folder), Assets, true);
+			Registry().GetAssetsByPath(FName(*Folder), Assets, true);
 			for (const FAssetData& Asset : Assets)
 			{
 				// `T_Icon_Health` · `Icon_Health` · `Health` 다 받아 준다.
@@ -1529,7 +1548,7 @@ namespace WB
 
 	UWidgetBlueprint* Create(const FString& NameOrPath, UClass* Parent, const FString& Folder)
 	{
-		FString PackageName = NameOrPath.StartsWith(TEXT("/")) ? NameOrPath : (Folder.IsEmpty() ? DefaultFolder : Folder) / NameOrPath;
+		FString PackageName = NameOrPath.StartsWith(TEXT("/")) ? NameOrPath : (Folder.IsEmpty() ? DefaultFolder() : Folder) / NameOrPath;
 		PackageName.RemoveFromEnd(TEXT("/"));
 		const FString AssetName = FPackageName::GetShortName(PackageName);
 		if (UWidgetBlueprint* Existing = FindWidgetBlueprint(PackageName))
@@ -2781,7 +2800,7 @@ namespace WB
 	void WhyEmpty(const FString& Prefix)
 	{
 		TMap<UClass*, UWidgetBlueprint*> Found;
-		CollectGenerated(Prefix.IsEmpty() ? FString(TEXT("CB")) : Prefix, Found);
+		CollectGenerated(ResolvePrefix(Prefix), Found);
 		Say(FString::Printf(TEXT("위젯 %d개를 본다."), Found.Num()));
 
 		int32 Holes = 0;
@@ -2861,7 +2880,7 @@ namespace WB
 	void CheckAll(const FString& Prefix)
 	{
 		TMap<UClass*, UWidgetBlueprint*> Found;
-		CollectGenerated(Prefix.IsEmpty() ? FString(TEXT("CB")) : Prefix, Found);
+		CollectGenerated(ResolvePrefix(Prefix), Found);
 		if (Found.Num() == 0)
 		{
 			Warn(TEXT("검사할 위젯 블루프린트가 없다 — 먼저 `WB.AutoAll`."));
@@ -3574,7 +3593,7 @@ namespace WB
 	void LayoutAll(const FString& Prefix)
 	{
 		TMap<UClass*, UWidgetBlueprint*> Made;
-		CollectGenerated(Prefix.IsEmpty() ? FString(TEXT("CB")) : Prefix, Made);
+		CollectGenerated(ResolvePrefix(Prefix), Made);
 		if (Made.Num() == 0)
 		{
 			Warn(TEXT("만들어 둔 위젯 블루프린트가 없다 — 먼저 `WB.AutoAll`."));
@@ -4403,13 +4422,19 @@ namespace WB
 	 */
 	void Skin(const TArray<FString>& Args)
 	{
-		const FString Folder = Args.Num() > 0 ? Args[0] : FString(TEXT("/Game/UI/Skin"));
-		const FString AssetPath = Args.Num() > 1 ? Args[1] : FString(TEXT("/Game/UI/CBUISkin_Default"));
+		const UWidgetBuilderSettings* Settings = GetDefault<UWidgetBuilderSettings>();
+		const FString Folder = Args.Num() > 0 ? Args[0] : Settings->SkinFolder;
+		const FString AssetPath = Args.Num() > 1 ? Args[1] : Settings->SkinAsset;
+		if (Settings->SkinClass.IsEmpty())
+		{
+			Warn(TEXT("이미지 한 벌 클래스가 없다 — 프로젝트 설정 ▸ 플러그인 ▸ Widget Builder ▸ Skin Class를 채운다."));
+			return;
+		}
 
-		UClass* SkinClass = ResolveClass(TEXT("CBUISkin"), UObject::StaticClass());
+		UClass* SkinClass = ResolveClass(Settings->SkinClass, UObject::StaticClass());
 		if (!SkinClass)
 		{
-			Warn(TEXT("CBUISkin 클래스를 못 찾았다 — 게임 모듈이 빌드돼 있어야 한다."));
+			Warn(FString::Printf(TEXT("%s 클래스를 못 찾았다 — 게임 모듈이 빌드돼 있어야 한다."), *Settings->SkinClass));
 			return;
 		}
 
@@ -4524,16 +4549,16 @@ namespace WB
 		 * 프로젝트 설정의 `Skin`이 비어 있으면 이 애셋은 그냥 파일이다. 여기서 걸어 두면
 		 * 명령 한 줄로 화면이 바뀐다 — 그게 이 명령을 만든 이유다.
 		 */
-		if (UClass* SettingsClass = ResolveClass(TEXT("CBUISettings"), UObject::StaticClass()))
+		if (UClass* SettingsClass = Settings->SkinSettingsClass.IsEmpty() ? nullptr : ResolveClass(Settings->SkinSettingsClass, UObject::StaticClass()))
 		{
-			if (UObject* Settings = SettingsClass->GetDefaultObject())
+			if (UObject* SettingsObject = SettingsClass->GetDefaultObject())
 			{
-				if (FStructProperty* Slot = FindFProperty<FStructProperty>(SettingsClass, TEXT("Skin"));
+				if (FStructProperty* Slot = FindFProperty<FStructProperty>(SettingsClass, Settings->SkinSettingsProperty);
 					Slot && Slot->Struct == TBaseStructure<FSoftObjectPath>::Get())
 				{
-					*Slot->ContainerPtrToValuePtr<FSoftObjectPath>(Settings) = FSoftObjectPath(ObjectPath);
-					Settings->SaveConfig();
-					Say(TEXT("프로젝트 설정의 CombatBox UI → Skin에 걸었다."));
+					*Slot->ContainerPtrToValuePtr<FSoftObjectPath>(SettingsObject) = FSoftObjectPath(ObjectPath);
+					SettingsObject->SaveConfig();
+					Say(FString::Printf(TEXT("%s.%s에 걸었다."), *SettingsClass->GetName(), *Settings->SkinSettingsProperty.ToString()));
 				}
 			}
 		}
@@ -4938,7 +4963,7 @@ namespace WB
 			Words.Add(Arg);
 		}
 
-		const FString Prefix = Words.Num() > 0 ? Words[0] : FString(TEXT("CB"));
+		const FString Prefix = ResolvePrefix(Words.Num() > 0 ? Words[0] : FString());
 		TMap<UClass*, UWidgetBlueprint*> Found;
 		CollectGenerated(Prefix, Found);
 		if (Found.Num() == 0)
@@ -4968,7 +4993,7 @@ namespace WB
 		 *
 		 * 둘째 인자로 다른 맵을 줄 수 있다 — 실제 전장 위에서 어떻게 보이는지 볼 때 쓴다.
 		 */
-		const FString Map = Words.Num() > 1 ? Words[1] : FString(TEXT("/Game/Levels/Void"));
+		const FString Map = Words.Num() > 1 ? Words[1] : GetDefault<UWidgetBuilderSettings>()->PreviewMap;
 		if (!Map.Equals(TEXT("-"), ESearchCase::IgnoreCase) && FPackageName::DoesPackageExist(Map))
 		{
 			const FString Current = GEditor->GetEditorWorldContext().World()
@@ -5027,7 +5052,7 @@ namespace WB
 		if (Args.Num() > 0 && !Args[0].IsNumeric())
 		{
 			TMap<UClass*, UWidgetBlueprint*> Found;
-			CollectGenerated(TEXT("CB"), Found);
+			CollectGenerated(ResolvePrefix(FString()), Found);
 			for (const TPair<UClass*, UWidgetBlueprint*>& Pair : Found)
 			{
 				if (Pair.Value->GetName().Contains(Args[0]) || Pair.Key->GetName().Contains(Args[0]))
@@ -5301,7 +5326,7 @@ namespace WB
 	{
 		Say(TEXT("==== Widget Builder (대상 = WB.Use로 고른 것, 없으면 마지막으로 연 위젯 블루프린트)"));
 		Say(TEXT("  WB.Window                           **창으로 열기**(Tools → 위젯 빌더). 창과 명령은 같은 코드를 쓴다"));
-		Say(TEXT("  WB.Create 이름 부모클래스 [폴더]     위젯 블루프린트를 만들고 부모가 받는 위젯을 전부 넣고 연다 (기본 폴더 /Game/UI/Auto)"));
+		Say(TEXT("  WB.Create 이름 부모클래스 [폴더]     위젯 블루프린트를 만들고 부모가 받는 위젯을 전부 넣고 연다 (기본 폴더 = 설정의 Default Folder)"));
 		Say(TEXT("  WB.Use 이름                         대상 고르기"));
 		Say(TEXT("  WB.Info                             트리 · 부모가 받는 이름(✔/·) · 줄 클래스 · 이벤트 · 함수"));
 		Say(TEXT("  WB.Scaffold                         부모가 받는데 아직 없는 위젯을 추가"));
@@ -5313,16 +5338,16 @@ namespace WB
 		Say(TEXT("  WB.Default 속성 값                   클래스 기본값 예) WB.Default EntryClass WBP_ListEntry"));
 		Say(TEXT("  WB.Bind 위젯 이벤트 함수              이벤트 그래프에 노드로 잇는다 예) WB.Bind RetryButton OnClicked RestartLevel"));
 		Say(TEXT("  WB.Compile · WB.Save                "));
-		Say(TEXT("  WB.AutoAll [접두어=CB] [폴더]         접두어로 시작하는 C++ 위젯 부모 전부 → 위젯 블루프린트 생성 · 자동 배치 · 줄 클래스 · 프로젝트 설정 연결 · 저장 (기본 폴더 /Game/HUD)"));
-		Say(TEXT("  WB.LayoutAll [접두어=CB]             **명세대로 짠다.** Config/UI/<부모 클래스>.layout 파일이 있는 화면을 그 파일 그대로 조립한다(추측 없음)"));
+		Say(TEXT("  WB.AutoAll [접두어] [폴더]         접두어로 시작하는 C++ 위젯 부모 전부 → 위젯 블루프린트 생성 · 자동 배치 · 줄 클래스 · 프로젝트 설정 연결 · 저장 (기본 폴더 = 설정의 Default Folder)"));
+		Say(TEXT("  WB.LayoutAll [접두어]             **명세대로 짠다.** Config/UI/<부모 클래스>.layout 파일이 있는 화면을 그 파일 그대로 조립한다(추측 없음)"));
 		Say(TEXT("  WB.Layout                           대상 하나만 명세대로"));
-		Say(TEXT("  WB.CheckAll [접두어=CB]              **화면에 띄우기 전에 검사.** 겹쳐 쌓이는 루트 · 빠진 이름 · 종류 틀림 · Is Variable 꺼짐 · 빈 줄 클래스 · 크기 0 · 같은 자리 겹침을 목록으로"));
+		Say(TEXT("  WB.CheckAll [접두어]              **화면에 띄우기 전에 검사.** 겹쳐 쌓이는 루트 · 빠진 이름 · 종류 틀림 · Is Variable 꺼짐 · 빈 줄 클래스 · 크기 0 · 같은 자리 겹침을 목록으로"));
 		Say(TEXT("  WB.Check                            대상 하나만 검사"));
-		Say(TEXT("  WB.RelayoutAll [접두어=CB]           **배치 규칙이 바뀐 뒤 한 번.** 이미 있는 위젯 블루프린트의 틀만 새로 짠다(위젯 · 디자이너가 넣은 것은 그대로 옮겨 담는다) + 빠진 위젯 채우기 · 연결 · 저장"));
+		Say(TEXT("  WB.RelayoutAll [접두어]           **배치 규칙이 바뀐 뒤 한 번.** 이미 있는 위젯 블루프린트의 틀만 새로 짠다(위젯 · 디자이너가 넣은 것은 그대로 옮겨 담는다) + 빠진 위젯 채우기 · 연결 · 저장"));
 		Say(TEXT("  WB.Relayout                         대상 하나만 다시 짜기"));
-		Say(TEXT("  WB.ApplyTheme [테마] [접두어=CB]      테마를 바꾸고 이미 만든 위젯 전부에 다시 입힌다 (Tarkov · Field · SciFiDark · ModernLight)"));
+		Say(TEXT("  WB.ApplyTheme [테마] [접두어]      테마를 바꾸고 이미 만든 위젯 전부에 다시 입힌다 (Tarkov · Field · SciFiDark · ModernLight)"));
 		Say(TEXT("  WB.Style 위젯 스타일                 위젯 하나의 모양만 예) WB.Style TitleText Title · WB.Style DeployButton Primary · WB.Style HealthBar Health"));
-		Say(TEXT("  WB.AutoUpdateAll [접두어=CB]          **C++을 고친 뒤 한 번.** 이미 있는 위젯 블루프린트에 새로 생긴 위젯을 넣고, 종류가 바뀐 것을 바꿔 끼우고, 연결 · 설정을 다시 맞추고 저장(디자인은 그대로)"));
+		Say(TEXT("  WB.AutoUpdateAll [접두어]          **C++을 고친 뒤 한 번.** 이미 있는 위젯 블루프린트에 새로 생긴 위젯을 넣고, 종류가 바뀐 것을 바꿔 끼우고, 연결 · 설정을 다시 맞추고 저장(디자인은 그대로)"));
 	}
 
 	void Run(const FString& Command, const TArray<FString>& RawArgs)
@@ -5350,39 +5375,39 @@ namespace WB
 		}
 		if (Command == TEXT("AutoAll"))
 		{
-			AutoAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")), Args.Num() > 1 ? Args[1] : DefaultFolder);
+			AutoAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()), Args.Num() > 1 ? Args[1] : DefaultFolder());
 			return;
 		}
 		if (Command == TEXT("AutoUpdateAll"))
 		{
-			AutoUpdateAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			AutoUpdateAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("RelayoutAll"))
 		{
-			RelayoutAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			RelayoutAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("CheckAll"))
 		{
-			CheckAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			CheckAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("Why"))
 		{
-			WhyEmpty(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			WhyEmpty(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("Dump"))
 		{
-			Dump(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			Dump(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("Report"))
 		{
 			// **한 번에 다 돈다.** 만들고 · 검사하고 · 글로 떨구고 · 그림으로 떨군다.
-			const FString Prefix = Args.Num() > 0 ? Args[0] : FString(TEXT("CB"));
-			AutoAll(Prefix, TEXT("/Game/HUD"));
+			const FString Prefix = ResolvePrefix(Args.Num() > 0 ? Args[0] : FString());
+			AutoAll(Prefix, DefaultFolder());
 			CheckAll(Prefix);
 			Dump(Prefix);
 			ShotAll(Prefix, FVector2D(1920.f, 1080.f));
@@ -5406,7 +5431,7 @@ namespace WB
 		if (Command == TEXT("ShotLater"))
 		{
 			const float Delay = Args.Num() > 0 ? FMath::Clamp(FCString::Atof(*Args[0]), 0.f, 120.f) : 6.f;
-			const FString Prefix = Args.Num() > 1 ? Args[1] : FString(TEXT("CB"));
+			const FString Prefix = ResolvePrefix(Args.Num() > 1 ? Args[1] : FString());
 			const FVector2D Size(Args.Num() > 2 ? FCString::Atof(*Args[2]) : 1920.f,
 			                     Args.Num() > 3 ? FCString::Atof(*Args[3]) : 1080.f);
 			Say(FString::Printf(TEXT("%.0f초 뒤에 전체 샷을 찍는다."), Delay));
@@ -5433,7 +5458,7 @@ namespace WB
 		}
 		if (Command == TEXT("ShotAll"))
 		{
-			ShotAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")),
+			ShotAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()),
 			        FVector2D(Args.Num() > 1 ? FCString::Atof(*Args[1]) : 1920.f,
 			                  Args.Num() > 2 ? FCString::Atof(*Args[2]) : 1080.f));
 			return;
@@ -5445,12 +5470,12 @@ namespace WB
 		}
 		if (Command == TEXT("LayoutAll"))
 		{
-			LayoutAll(Args.Num() > 0 ? Args[0] : FString(TEXT("CB")));
+			LayoutAll(ResolvePrefix(Args.Num() > 0 ? Args[0] : FString()));
 			return;
 		}
 		if (Command == TEXT("ApplyTheme"))
 		{
-			ApplyTheme(Args.Num() > 0 ? Args[0] : FString(), Args.Num() > 1 ? Args[1] : FString(TEXT("CB")));
+			ApplyTheme(Args.Num() > 0 ? Args[0] : FString(), ResolvePrefix(Args.Num() > 1 ? Args[1] : FString()));
 			return;
 		}
 		if (Command == TEXT("Create"))
@@ -5465,7 +5490,7 @@ namespace WB
 				Warn(FString::Printf(TEXT("부모 클래스 '%s'를 못 찾았다(UserWidget 자식이어야 한다)."), *Args[1]));
 				return;
 			}
-			if (UWidgetBlueprint* Blueprint = Create(Args[0], Parent, Args.Num() > 2 ? Args[2] : DefaultFolder))
+			if (UWidgetBlueprint* Blueprint = Create(Args[0], Parent, Args.Num() > 2 ? Args[2] : DefaultFolder()))
 			{
 				GCurrent = Blueprint;
 				Scaffold(Blueprint);
@@ -5958,7 +5983,7 @@ namespace WBApi
 		// 창을 열 때 이 목록을 채우는데, 예전에는 여기서 위젯 블루프린트를 전부 불러왔다.
 		// 목록에 이름을 적는 데 에셋 본체가 필요할 이유가 없다. 고른 것만 그때 연다.
 		TArray<TPair<UClass*, FAssetData>> Found;
-		WB::CollectGeneratedAssets(Prefix.IsEmpty() ? FString(TEXT("CB")) : Prefix, Found);
+		WB::CollectGeneratedAssets(WB::ResolvePrefix(Prefix), Found);
 		TArray<FString> Paths;
 		Paths.Reserve(Found.Num());
 		for (const TPair<UClass*, FAssetData>& Pair : Found)
