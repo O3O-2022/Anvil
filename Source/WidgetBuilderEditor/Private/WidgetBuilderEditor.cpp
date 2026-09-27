@@ -1968,6 +1968,18 @@ namespace WB
 	 * 안 이어 주면 버튼 글자는 영영 바인드 이름에서 뽑은 영어(`SaveButton` → `Save`)로 남는다 —
 	 * 화면은 전부 한국어인데 **누르는 것만 영어**이던 이유가 이것이었다.
 	 */
+	/**
+	 * **번역할 수 있는 글자** — 이름표(네임스페이스 `UI.<위젯 블루프린트>` · 키 = 위젯 이름)를 붙인다. `FText::FromString`은 "문자열로
+	 * 만든 글자"라 번역 모으기(GatherText)가 건너뛰어, 배치 파일에 적은 글자가 어떤 언어에서도 한국어로 남았다. 키는 위젯 이름이라 다시
+	 * 짜도 같다(번역이 안 끊긴다).
+	 */
+	FText LocalizableText(const UWidget* Widget, const FString& Literal)
+	{
+		const UWidgetBlueprint* Owner = Widget ? Widget->GetTypedOuter<UWidgetBlueprint>() : nullptr;
+		const FString Namespace = FString::Printf(TEXT("UI.%s"), Owner ? *Owner->GetName() : TEXT("Widget"));
+		return FText::ChangeKey(FTextKey(Namespace), FTextKey(Widget ? Widget->GetName() : Literal), FText::FromString(Literal));
+	}
+
 	void SetButtonLabel(UButton* Button, const FString& Label)
 	{
 		if (!Button)
@@ -1987,7 +1999,7 @@ namespace WB
 			Text->SetColorAndOpacity(FSlateColor(GTheme.Text));
 			Button->AddChild(Text);
 		}
-		Text->SetText(FText::FromString(Label));
+		Text->SetText(LocalizableText(Text, Label));
 	}
 
 	/** 힌트대로 위젯을 붙인다: `WBParent` 안 · `WBAnchor` 자리 · 틀(버튼 줄 · 스크롤 · 라벨 줄). */
@@ -3183,7 +3195,7 @@ namespace WB
 		{
 			if (UTextBlock* Text = Cast<UTextBlock>(Widget))
 			{
-				Text->SetText(FText::FromString(*Literal));
+				Text->SetText(LocalizableText(Text, *Literal));
 			}
 			else if (UButton* Button = Cast<UButton>(Widget))
 			{
