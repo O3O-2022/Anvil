@@ -653,6 +653,30 @@ namespace LBDress
 		int32 ShapeIndex = INDEX_NONE;
 	};
 
+	/**
+	 * **판 곳(`dig` — 깊은 물) 안인가**(미터, 네모 + `Margin`). 흩뿌리는 나무 · 덤불 · 바위는 여기를 비운다 — 해안 맵에서 바다 밑 판 바닥에 숲이
+	 * 그대로 서 있어 물 너머로 나무가 비쳤다(구축함 시험 사진). 모양 목록(`Obstacles`)에는 액터의 발자국이 없어 따로 본다.
+	 */
+	bool InDug(const FLBLevelSpec& Spec, const FVector2D& Point, double Margin)
+	{
+		for (const FLBShape& Shape : Spec.Shapes)
+		{
+			if (Shape.Dig <= 0.0)
+			{
+				continue;
+			}
+			const bool bRect = Shape.Kind == ELBShapeKind::Actor && Shape.Props.Contains(TEXT("Width")) && Shape.Props.Contains(TEXT("Length"));
+			const double HalfW = (bRect ? FCString::Atod(*Shape.Props[TEXT("Width")]) : Shape.Size.X) * 0.5 + Margin;
+			const double HalfL = (bRect ? FCString::Atod(*Shape.Props[TEXT("Length")]) : Shape.Size.Y) * 0.5 + Margin;
+			const FVector2D Local = (Point - Shape.Center).GetRotated(-Shape.Yaw);
+			if (FMath::Abs(Local.X) < HalfW && FMath::Abs(Local.Y) < HalfL)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	/** 원(가운데 · 반지름, 미터)이 걸리는 것과 겹치나 — 높이 `Z ~ Z + 1.5m` 안의 것만. */
 	bool Blocked(const TArray<FObstacle>& Obstacles, const FVector2D& Point, double Radius, double Z, int32 IgnoreShape)
 	{
@@ -1076,6 +1100,10 @@ void ALevelBuilderInstance::BuildProps()
 				{
 					continue;
 				}
+				if (LBDress::InDug(Spec, P, 2.0))
+				{
+					continue;
+				}
 				const FName Prop = Ground->Props[Random.RandRange(0, Ground->Props.Num() - 1)];
 				const FVector B = Bounds(Prop);
 				// 줄기 둘레 1.5m는 비워 둔다(길이 막히지 않게) — 잎은 부딪히지 않는다.
@@ -1196,7 +1224,7 @@ void ALevelBuilderInstance::BuildProps()
 					{
 						continue;
 					}
-					if (bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0)))
+					if ((bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0))) || LBDress::InDug(Spec, P, 2.0))
 					{
 						continue;
 					}
