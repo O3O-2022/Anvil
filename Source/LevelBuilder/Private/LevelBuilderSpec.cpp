@@ -1009,6 +1009,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				{
 					Shape.Radius = FMath::Max(0.1, Nums[0]);
 				}
+				else if (Key == TEXT("dig"))
+				{
+					Shape.Dig = FMath::Clamp(Nums[0], 0.0, 60.0);
+				}
 				else if (Key == TEXT("floors"))
 				{
 					Building.Floors = FMath::Clamp(FMath::RoundToInt(Nums[0]), 1, 40);

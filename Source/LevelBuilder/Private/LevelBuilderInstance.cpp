@@ -166,8 +166,13 @@ namespace LBBuild
 		{
 			Top = FMath::Max(Top, Shape.Top());
 		}
-		// 지형이 있으면 골짜기(아래) · 언덕(위)까지 담는다.
-		const double Below = Spec.bTerrain ? Spec.TerrainHeight + 2.0 : 2.0;
+		// 지형이 있으면 골짜기(아래) · 언덕(위)까지 담는다. 판 곳(`dig` — 깊은 물 바닥)도.
+		double Dug = 0.0;
+		for (const FLBShape& Shape : Spec.Shapes)
+		{
+			Dug = FMath::Max(Dug, Shape.Dig);
+		}
+		const double Below = (Spec.bTerrain ? Spec.TerrainHeight + Dug : 0.0) + 2.0;
 		Top = Spec.bTerrain ? FMath::Max(Top, Spec.TerrainHeight) : Top;
 
 		/** 네모 하나(가운데 · 크기 · 돌림, 미터)의 경계 볼륨. 돌린 네모는 볼륨째 돌린다. */
@@ -1324,7 +1329,16 @@ namespace LBTerrain
 TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& InSpec, int32& OutNX, int32& OutNY)
 {
 	OutNX = OutNY = 0;
-	if (!InSpec.bTerrain || InSpec.TerrainHeight <= 0.0)
+	TArray<const FLBShape*> Diggers;
+	for (const FLBShape& Shape : InSpec.Shapes)
+	{
+		if (Shape.Dig > 0.0)
+		{
+			Diggers.Add(&Shape);
+		}
+	}
+	// 언덕이 없어도(`height(0)`) 판 곳이 있으면 지형을 세운다 — 평평한 맵에 호수 하나.
+	if (!InSpec.bTerrain || (InSpec.TerrainHeight <= 0.0 && Diggers.Num() == 0))
 	{
 		return TArray<float>();
 	}
@@ -1367,7 +1381,22 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 			const double Edge = FMath::Min(Half.X - FMath::Abs(P.X), Half.Y - FMath::Abs(P.Y));
 			const float Clear = InSpec.TerrainClear > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Nearest / InSpec.TerrainClear)) : 1.f;
 			const float EdgeFade = InSpec.TerrainEdge > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Edge / InSpec.TerrainEdge)) : 1.f;
-			Heights[Y * OutNX + X] = Height * Clear * EdgeFade * 100.f;
+			// 판 곳 — 네모 안쪽으로 기슭(깊이 × 5m)에 걸쳐 내려간다. 벽처럼 떨어지면 걸어 들어갈 수 없고, 길 찾기가 물가를 못 잇는다.
+			double Dug = 0.0;
+			for (const FLBShape* Shape : Diggers)
+			{
+				const bool bRect = Shape->Kind == ELBShapeKind::Actor && Shape->Props.Contains(TEXT("Width")) && Shape->Props.Contains(TEXT("Length"));
+				const double HalfW = bRect ? FCString::Atod(*Shape->Props[TEXT("Width")]) * 0.5 : Shape->Size.X * 0.5;
+				const double HalfL = bRect ? FCString::Atod(*Shape->Props[TEXT("Length")]) * 0.5 : Shape->Size.Y * 0.5;
+				const FVector2D Local = (P - Shape->Center).GetRotated(-Shape->Yaw);
+				const double Inside = FMath::Min(HalfW - FMath::Abs(Local.X), HalfL - FMath::Abs(Local.Y));
+				if (Inside > 0.0)
+				{
+					const double Shore = FMath::Clamp(Shape->Dig * 5.0, 4.0, 25.0);
+					Dug = FMath::Max(Dug, Shape->Dig * FMath::SmoothStep(0.0, 1.0, Inside / Shore));
+				}
+			}
+			Heights[Y * OutNX + X] = (Height * Clear * EdgeFade - static_cast<float>(Dug)) * 100.f;
 		}
 	}
 	return Heights;
@@ -1377,7 +1406,8 @@ void ALevelBuilderInstance::BuildTerrain()
 {
 	TerrainHeights.Reset();
 	TerrainNX = TerrainNY = 0;
-	if (!Spec.bTerrain || Spec.TerrainHeight <= 0.0)
+	// 언덕이 없어도 판 곳(`dig`)이 있으면 세운다(`ComputeTerrainHeights`와 같은 조건).
+	if (!Spec.bTerrain || (Spec.TerrainHeight <= 0.0 && !Spec.Shapes.ContainsByPredicate([](const FLBShape& Shape) { return Shape.Dig > 0.0; })))
 	{
 		if (TerrainMesh)
 		{

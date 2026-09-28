@@ -83,6 +83,12 @@ struct LEVELBUILDER_API FLBShape
 	bool bHasYaw = false;
 	int32 Team = INDEX_NONE;
 	double Radius = 0.0;
+	/**
+	 * **땅을 판다**(m, `dig(4)`) — 지형 안에서 이 모양의 네모(게임 액터는 `Width` · `Length`, 그 밖은 `size`)를 이만큼 판 우묵한 곳. 가장자리는
+	 * 기슭(깊이 × 5m, 4~25m)에 걸쳐 매끄럽게 — 걸어 들어간다. 게임 액터는 판 바닥(가운데 땅 높이)에 앉는다: 깊은 물 `Actor Water … Depth=4 dig(4)`의
+	 * 수면이 둘레 땅 높이가 된다. 지형(`Terrain`)이 있어야 판다(언덕 없이 `height(0)`도 된다).
+	 */
+	double Dig = 0.0;
 	/** 대칭에서 뺀다. */
 	bool bNoMirror = false;
 	FString MirrorName;
