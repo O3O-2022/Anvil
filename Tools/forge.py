@@ -113,6 +113,15 @@ def editor_running():
     return "UnrealEditor.exe" in out
 
 
+def editor_flags():
+    """IncrediBuild가 깔린 기계는 셰이더 컴파일을 XGE에 넘겼다가 작업을 안 띄워 에디터가 프레임 0에서 영원히 멈춘다 — 끈다."""
+    if os.name == "nt":
+        for d in drives():
+            if os.path.exists(os.path.join(d, "Program Files (x86)", "IncrediBuild")):
+                return ["-noxgeshadercompile"]
+    return []
+
+
 def editor_exe(engine, headless=False):
     return os.path.join(engine, "Engine", "Binaries", "Win64", "UnrealEditor-Cmd.exe" if headless else "UnrealEditor.exe")
 
@@ -193,7 +202,7 @@ def cmd_run(project, args):
     with open(req, "w", encoding="utf-8", newline="\n") as fh:
         fh.write(f"wait {wait}\n" + "\n".join(commands) + ("\nstay\n" if stay else "\n"))
     say(f"request → {req} ({len(commands)} commands); starting editor …")
-    proc = subprocess.Popen([editor_exe(engine), project, "-unattended", "-nosplash", "-nopause"])
+    proc = subprocess.Popen([editor_exe(engine), project, "-unattended", "-nosplash", "-nopause"] + editor_flags())
     if stay:
         say("editor left open (--stay)")
         return

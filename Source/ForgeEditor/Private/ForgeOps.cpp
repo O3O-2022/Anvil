@@ -1544,8 +1544,18 @@ namespace ForgeOps
 			return;
 		}
 		// Forge 명령이 아니면 에디터 콘솔로 — WB.* · LB.* · py · 엔진 명령이 다 된다.
-		Say(TEXT("> ") + Line);
-		GEngine->Exec(EditorWorld(), *Line);
+		// `py <상대 경로>`는 프로젝트 폴더에서 찾는다 — 엔진은 작업 폴더(Engine/Binaries/Win64)에서 찾아 `Could not load Python file`로 조용히 넘어갔다.
+		FString Command = Line;
+		if (Parts.Num() >= 2 && Parts[0].Equals(TEXT("py"), ESearchCase::IgnoreCase) && FPaths::IsRelative(Parts[1]))
+		{
+			const FString Abs = FPaths::ConvertRelativePathToFull(FPaths::ProjectDir() / Parts[1]);
+			if (FPaths::FileExists(Abs))
+			{
+				Command = TEXT("py ") + Abs + Line.Mid(Line.Find(Parts[1]) + Parts[1].Len());
+			}
+		}
+		Say(TEXT("> ") + Command);
+		GEngine->Exec(EditorWorld(), *Command);
 	}
 
 	/** 스크립트 한 벌. `wait 초`에서 멈췄다가 다음 틱에 이어 간다. */
