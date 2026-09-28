@@ -165,30 +165,64 @@ namespace LBBuild
 		{
 			Top = FMath::Max(Top, Shape.Top());
 		}
-		ANavMeshBoundsVolume* Volume = World->SpawnActor<ANavMeshBoundsVolume>(ANavMeshBoundsVolume::StaticClass(), FTransform::Identity);
-		UBrushComponent* Brush = Volume ? Volume->GetBrushComponent() : nullptr;
-		if (!Brush)
-		{
-			return;
-		}
-		UBodySetup* Body = NewObject<UBodySetup>(Brush);
-		FKBoxElem Box;
-		Box.X = Spec.Size.X * 100.0 + 200.0;
-		Box.Y = Spec.Size.Y * 100.0 + 200.0;
 		// 지형이 있으면 골짜기(아래) · 언덕(위)까지 담는다.
 		const double Below = Spec.bTerrain ? Spec.TerrainHeight + 2.0 : 2.0;
 		Top = Spec.bTerrain ? FMath::Max(Top, Spec.TerrainHeight) : Top;
-		Box.Z = (Top + 4.0 + Below) * 100.0;
-		Box.Center = FVector(0.0, 0.0, Box.Z * 0.5 - Below * 100.0);
-		Body->AggGeom.BoxElems.Add(Box);
-		Brush->BrushBodySetup = Body;
-		Brush->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-		Brush->UpdateBounds();
-		// 내비 시스템이 이미 돌고 있으면(콘솔 `LB.Build`) 직접 알린다. 시작 전이면 시스템이 스스로 모은다.
-		if (UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World); Navigation && Navigation->IsInitialized())
+
+		/** 네모 하나(가운데 · 크기 · 돌림, 미터)의 경계 볼륨. 돌린 네모는 볼륨째 돌린다. */
+		auto AddBounds = [&](const FVector2D& Center, const FVector2D& Size, double Yaw)
 		{
-			Navigation->OnNavigationBoundsAdded(Volume);
+			const FTransform Where(FRotator(0.0, Yaw, 0.0), FVector(Center.X * 100.0, Center.Y * 100.0, 0.0));
+			ANavMeshBoundsVolume* Volume = World->SpawnActor<ANavMeshBoundsVolume>(ANavMeshBoundsVolume::StaticClass(), Where);
+			UBrushComponent* Brush = Volume ? Volume->GetBrushComponent() : nullptr;
+			if (!Brush)
+			{
+				return;
+			}
+			UBodySetup* Body = NewObject<UBodySetup>(Brush);
+			FKBoxElem Box;
+			Box.X = Size.X * 100.0 + 200.0;
+			Box.Y = Size.Y * 100.0 + 200.0;
+			Box.Z = (Top + 4.0 + Below) * 100.0;
+			Box.Center = FVector(0.0, 0.0, Box.Z * 0.5 - Below * 100.0);
+			Body->AggGeom.BoxElems.Add(Box);
+			Brush->BrushBodySetup = Body;
+			Brush->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+			Brush->UpdateBounds();
+			// 내비 시스템이 이미 돌고 있으면(콘솔 `LB.Build`) 직접 알린다. 시작 전이면 시스템이 스스로 모은다.
+			if (UNavigationSystemV1* Navigation = FNavigationSystem::GetCurrent<UNavigationSystemV1>(World); Navigation && Navigation->IsInitialized())
+			{
+				Navigation->OnNavigationBoundsAdded(Volume);
+			}
+		};
+
+		/**
+		 * **구역이 있으면 구역에만**(`NavZone` · `navroads=on`의 길). 수 km 맵에 맵 크기 경계 하나를 세우면 판 중 생성이 몇 분 걸리고 메모리가
+		 * 수백 MB다 — 1km 골짜기의 수십 배. 마을 · 거점 · 본진은 구역으로, 그 사이는 길 띠로 이어 AI가 길을 따라 다닌다.
+		 */
+		int32 Zones = 0;
+		for (const FLBShape& Shape : Spec.Shapes)
+		{
+			if (Shape.Kind == ELBShapeKind::NavZone)
+			{
+				AddBounds(Shape.Center, FVector2D(Shape.Size.X, Shape.Size.Y), Shape.Yaw);
+				++Zones;
+			}
+			else if (Spec.bNavRoads && Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z < 0.2
+				&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt")))
+			{
+				// 길 띠 — 길 폭 양옆 15m(길가 엄폐 · 차가 비켜 설 자리).
+				const bool bAlongX = Shape.Size.X >= Shape.Size.Y;
+				const FVector2D Size = bAlongX ? FVector2D(Shape.Size.X, Shape.Size.Y + 30.0) : FVector2D(Shape.Size.X + 30.0, Shape.Size.Y);
+				AddBounds(Shape.Center, Size, Shape.Yaw);
+				++Zones;
+			}
 		}
+		if (Zones == 0)
+		{
+			AddBounds(FVector2D::ZeroVector, Spec.Size, 0.0);
+		}
+		UE_LOG(LogLevelBuilder, Log, TEXT("%s 내비 경계 %d개(%s)"), *Spec.Name, FMath::Max(1, Zones), Zones > 0 ? TEXT("구역 · 길") : TEXT("맵 전체"));
 	}
 }
 
@@ -832,6 +866,13 @@ void ALevelBuilderInstance::BuildProps()
 				O.ZMin = Shape.Z - 1.0;
 				O.ZMax = Shape.Z + 3.0;
 			}
+			else if (Shape.Kind == ELBShapeKind::Prop)
+			{
+				// 스펙 소품 · 실내 가구 — 벽 밑 잡동사니 · 빈 땅 나무가 그 위에 겹쳐 서지 않게(드럼통이 침대를 뚫고 섰다).
+				O.Radius = 0.9;
+				O.ZMin = Shape.Z;
+				O.ZMax = Shape.Z + 1.5;
+			}
 			else
 			{
 				continue;
@@ -1014,7 +1055,7 @@ void ALevelBuilderInstance::BuildProps()
 		{
 			FRandomStream Random(static_cast<int32>(GetTypeHash(Spec.Name)) ^ 0x5eed);
 			const double Hectares = Spec.Size.X * Spec.Size.Y / 10000.0;
-			const int32 Want = FMath::RoundToInt(Hectares * Ground->PerHectare * (Mode.IsEmpty() ? 1.0 : 0.5));
+			const int32 Want = FMath::RoundToInt(Hectares * Ground->PerHectare * Spec.ScatterScale * (Mode.IsEmpty() ? 1.0 : 0.5));
 			int32 Placed = 0;
 			for (int32 Try = 0; Try < Want * 6 && Placed < Want; ++Try)
 			{
@@ -1035,6 +1076,114 @@ void ALevelBuilderInstance::BuildProps()
 				Obstacles.Add({ P, FVector2D::ZeroVector, 0.0, 0.0, B.Z, FMath::Min(B.X, B.Y) * 0.25, INDEX_NONE });
 				++Placed;
 			}
+		}
+
+		/**
+		 * ---- 숲 구역(`Forest`). 밀도 · 빈터 · 소품은 스펙 줄에서(`density=` · `gaps=` · `props=`), 없으면 설정.
+		 *
+		 * 나무끼리의 간격은 **이 칸 격자**로 본다(`Obstacles`에 안 넣는다) — 숲 하나가 나무 수천 그루라, 전부를 긴 목록에 넣고 한 그루마다 목록을
+		 * 처음부터 훑으면 판이 열리는 데 몇 초가 걸린다. 건물 · 벽 · 길 같은 모양은 여전히 `Obstacles`로 피한다.
+		 */
+		for (int32 Index = 0; Index < Spec.Shapes.Num(); ++Index)
+		{
+			const FLBShape& Forest = Spec.Shapes[Index];
+			// 거울 짝은 원본이 거울로 놓는다(같은 씨앗을 양쪽에서 쓰면 조금씩 달라진다).
+			if (Forest.Kind != ELBShapeKind::Forest || Forest.bMirrored)
+			{
+				continue;
+			}
+			const FString* DensityText = Forest.Props.Find(TEXT("density"));
+			const FString* GapsText = Forest.Props.Find(TEXT("gaps"));
+			const FString* PropsText = Forest.Props.Find(TEXT("props"));
+			const double Density = DensityText ? FMath::Max(1.0, FCString::Atod(**DensityText)) : Settings->ForestDensity;
+			const double Gaps = GapsText ? FMath::Clamp(FCString::Atod(**GapsText), 0.0, 0.9) : 0.2;
+			TArray<FName> Pool;
+			if (PropsText)
+			{
+				TArray<FString> Names;
+				PropsText->ParseIntoArray(Names, TEXT(","), true);
+				for (const FString& Name : Names)
+				{
+					Pool.Add(FName(*Name.TrimStartAndEnd()));
+				}
+			}
+			if (Pool.Num() == 0)
+			{
+				Pool = Settings->ForestProps;
+			}
+			if (Pool.Num() == 0)
+			{
+				continue;
+			}
+			const bool bMirrorToo = !Forest.bNoMirror && !Mode.IsEmpty();
+			FRandomStream Random(Seed(Forest, 0xF0E5));
+			const double Hectares = Forest.Size.X * Forest.Size.Y / 10000.0;
+			const int32 Want = FMath::RoundToInt(Hectares * Density * (1.0 - Gaps) * (bMirrorToo ? 0.5 : 1.0));
+			TMap<FIntPoint, TArray<FVector2D>> Grid;
+			constexpr double CellM = 6.0;
+			auto TooClose = [&Grid](const FVector2D& P, double MinDist)
+			{
+				const FIntPoint C(FMath::FloorToInt(P.X / CellM), FMath::FloorToInt(P.Y / CellM));
+				for (int32 Dy = -1; Dy <= 1; ++Dy)
+				{
+					for (int32 Dx = -1; Dx <= 1; ++Dx)
+					{
+						if (const TArray<FVector2D>* Cell = Grid.Find(C + FIntPoint(Dx, Dy)))
+						{
+							for (const FVector2D& Q : *Cell)
+							{
+								if (FVector2D::DistSquared(P, Q) < MinDist * MinDist)
+								{
+									return true;
+								}
+							}
+						}
+					}
+				}
+				return false;
+			};
+			const FVector2D Half(Forest.Size.X * 0.5, Forest.Size.Y * 0.5);
+			const float NoiseOffset = static_cast<float>(Random.FRandRange(0.0, 1000.0));
+			int32 Placed = 0;
+			for (int32 Try = 0; Try < Want * 6 && Placed < Want; ++Try)
+			{
+				const FVector2D Local(Random.FRandRange(-Half.X, Half.X), Random.FRandRange(-Half.Y, Half.Y));
+				const FVector2D P = Forest.Center + Local.GetRotated(Forest.Yaw);
+				if (FMath::Abs(P.X) > HalfX - 3.0 || FMath::Abs(P.Y) > HalfY - 3.0)
+				{
+					continue;
+				}
+				// 반쪽만 뽑는다(대칭이면 거울이 나머지를) — 축을 넘는 숲도 겹쳐 두 그루가 되지 않게.
+				if (bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0)))
+				{
+					continue;
+				}
+				// 빈터 — 40m 크기의 잡음이 문턱 아래인 곳은 비운다. 가장자리로 갈수록 성기게(숲이 칼로 자른 네모가 아니게).
+				const float Noise = FMath::PerlinNoise2D(FVector2D(P.X / 40.0 + NoiseOffset, P.Y / 40.0 - NoiseOffset)) * 0.5f + 0.5f;
+				const double Edge = FMath::Min(Half.X - FMath::Abs(Local.X), Half.Y - FMath::Abs(Local.Y));
+				const double EdgeThin = FMath::Clamp(Edge / 12.0, 0.25, 1.0);
+				if (Noise < Gaps || Random.FRand() > EdgeThin)
+				{
+					continue;
+				}
+				const FName Prop = Pool[Random.RandRange(0, Pool.Num() - 1)];
+				const FVector B = Bounds(Prop);
+				if (B.IsNearlyZero())
+				{
+					continue;
+				}
+				// 줄기 둘레는 비운다 — 나무 사이를 걸어 지나가고 AI가 끼지 않게(작은 것은 1m, 나무는 3m 간격).
+				const double Keep = B.Z > 4.0 ? 3.0 : 1.0;
+				if (TooClose(P, Keep) || LBDress::Blocked(Obstacles, P, FMath::Min(B.X, B.Y) * 0.25 + 1.5, 0.0, INDEX_NONE))
+				{
+					continue;
+				}
+				const double Scale = Random.FRandRange(0.75, 1.3);
+				Emit({ Prop, FTransform(FRotator(0.0, Random.FRandRange(0.0, 360.0), 0.0), FVector(P.X * 100.0, P.Y * 100.0, 0.0), FVector(Scale)) }, bMirrorToo);
+				Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / CellM), FMath::FloorToInt(P.Y / CellM))).Add(P);
+				++Placed;
+			}
+			UE_LOG(LogLevelBuilder, Log, TEXT("%s 숲(%d째 줄): %d/%d그루 · %.1fha · 밀도 %.0f · 빈터 %.0f%%"), *Spec.Name, Forest.Line, Placed, Want, Hectares, Density, Gaps * 100.0);
 		}
 	}
 
@@ -1151,7 +1300,8 @@ void ALevelBuilderInstance::BuildTerrain()
 	TArray<const FLBShape*> Solid;
 	for (const FLBShape& Shape : Spec.Shapes)
 	{
-		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim)
+		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
+		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone)
 		{
 			Solid.Add(&Shape);
 		}

@@ -250,6 +250,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
 	TArray<FLBGroundSet> GroundSets;
 
+	/** 숲 구역(`Forest`)에 흩을 것 — 스펙이 `props=`를 안 적으면(여러 번 적으면 그만큼 자주). */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FName> ForestProps;
+
+	/**
+	 * **숲 구역의 기본 밀도**(헥타르당, 빈터 빼기 전). 140 — 걸어 지나갈 틈(나무 사이 평균 8m)은 남고, 50m 너머는 줄기에 가린다. 현실 숲(400~
+	 * 1000)만큼 빽빽하면 교전 거리가 10m가 되고 인스턴스가 저사양 목표를 넘는다.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "1.0"))
+	float ForestDensity = 140.f;
+
 	/** 층마다 색을 넣을 머티리얼 벡터 파라미터(엔진 기본 재질은 `Color`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
 	FName ColorParameter = TEXT("Color");

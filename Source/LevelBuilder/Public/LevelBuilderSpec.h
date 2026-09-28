@@ -53,6 +53,17 @@ enum class ELBShapeKind : uint8
 	 * 모양은 보이는 것이고 싸움의 모양은 벽이 정한다. 5cm짜리 창턱이 걸음을 막거나 저격 자리를 바꾸면 안 된다.
 	 */
 	Trim,
+	/**
+	 * **숲 구역**(`Forest at() size(가로,세로) rot() density=140 gaps=0.25 props=TreePine,Birch`) — 그 네모 안에 나무 · 덤불 · 쓰러진 통나무를
+	 * 빽빽하게 흩는다. 그 자체는 아무것도 막지 않고(검사 · 지형 누르기 · 내비가 안 본다) 흩어진 소품이 막는다. `gaps`만큼은 잡음으로 빈터를
+	 * 남긴다 — 고르게 흩으면 숲이 아니라 과수원이다.
+	 */
+	Forest,
+	/**
+	 * **내비 구역**(`NavZone at() size(가로,세로) rot()`) — 내비메시를 맵 전체가 아니라 여기에만 깐다. 스펙에 하나라도 있으면 맵 전체 경계를
+	 * 안 세운다. 수 km 맵에서 전체에 깔면 판 중 생성이 몇 분 · 메모리 수백 MB라(1km 골짜기의 수십 배) 마을 · 거점 · 길에만 깐다. 아무것도 막지 않는다.
+	 */
+	NavZone,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -84,7 +95,11 @@ struct LEVELBUILDER_API FLBShape
 	int32 Line = 0;
 	bool bMirrored = false;
 
-	bool IsGeometry() const { return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim; }
+	bool IsGeometry() const
+	{
+		return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim && Kind != ELBShapeKind::Forest
+			&& Kind != ELBShapeKind::NavZone;
+	}
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }
 };
@@ -105,6 +120,18 @@ struct LEVELBUILDER_API FLBLevelSpec
 	FString Mirror;
 	/** 저절로 꾸미기(엄폐 → 모래주머니 · 벽 밑 잡동사니 · 나무) — `Level … dress=off`로 끈다(훈련장처럼 길이 정확해야 하는 맵). */
 	bool bDress = true;
+
+	/**
+	 * **빈 땅 흩기 배율**(`Level … scatter=0.1`) — `GroundSets`의 헥타르당 수에 곱한다. 8km 맵(6400ha)에서 25그루/ha면 16만 그루라, 넓은 맵은
+	 * 들판을 성기게 두고 숲은 `Forest` 구역으로 모은다.
+	 */
+	double ScatterScale = 1.0;
+
+	/**
+	 * **길에도 내비**(`Level … navroads=on`) — 흙 · 아스팔트 판(높이 0.2m 밑)마다 양옆 15m를 내비 구역으로. `NavZone`만 두면 마을끼리 이어지지
+	 * 않아 AI가 마을 밖으로 못 나간다 — 길이 마을을 잇는다(보병은 길을 따라, 탈것도 길로).
+	 */
+	bool bNavRoads = false;
 
 	/**
 	 * **지형**(`Terrain height(14) scale(120) seed(3) cell(5) clear(18) edge(30) mat=Grass`) — 평평한 바닥 대신 언덕 · 골짜기. 본진 ·

@@ -140,6 +140,8 @@ namespace LBBuilding
 		bool bTrim = true;
 		FName TrimMaterial = TEXT("Wood");
 		FName LedgeMaterial = TEXT("Concrete");
+		/** 실내 가구(`furnish=house|office|barracks|factory|warehouse`). 비우면 빈 방(예전 그대로). */
+		FString Furnish;
 	};
 
 	constexpr double Wall = 0.3;
@@ -422,6 +424,233 @@ namespace LBBuilding
 			}
 		}
 		/**
+		 * **실내 가구**(`furnish=house|office|barracks|factory|warehouse`). 방(계단 복도 남쪽 — 넓으면 동서 둘)마다 벽을 따라 가구를 세우고 가운데를
+		 * 채운다. 빈 상자 방은 방 싸움이 "모퉁이 둘"뿐이었다 — 침대 · 장 · 책상이 서면 방 안에 숨을 자리와 훑을 모서리가 생긴다.
+		 *
+		 * | 벽 | 세우는 것 | 왜 |
+		 * | --- | --- | --- |
+		 * | 창 있는 바깥벽 | 낮은 것(침대 · 책상 · 소파 · 작업대 · 상자) | 높은 장이 창을 막으면 창 싸움이 없어진다 |
+		 * | 칸막이(복도 · 방 사이) · 창 없는 벽 | 높은 것(장 · 사물함 · 선반) | 창이 없어 막을 것이 없다 |
+		 *
+		 * 문 앞 1.4m는 비운다(문을 열고 들어설 자리 — 안 비우면 AI가 문턱에서 멈췄다). 소품은 **앞이 +X**라(`cb_props.py`) 벽에 등을 대면 방 안을 본다.
+		 * 씨앗은 스펙 줄 · 층 · 방 번호라 판마다 같고, 손님도 같은 글자로 같은 자리에 세운다.
+		 */
+		if (!P.Furnish.IsEmpty() && P.Furnish != TEXT("none"))
+		{
+			struct FPiece
+			{
+				const TCHAR* Prop;
+				double Along;
+				double Depth;
+				bool bChair;
+			};
+			const FString Style = P.Furnish;
+			const bool bHouse = Style == TEXT("house");
+			const bool bOffice = Style == TEXT("office");
+			const bool bBarracks = Style == TEXT("barracks");
+			const bool bFactory = Style == TEXT("factory");
+			const bool bWarehouse = Style == TEXT("warehouse");
+			if (!bHouse && !bOffice && !bBarracks && !bFactory && !bWarehouse)
+			{
+				Warnings.Add(FString::Printf(TEXT("%d째 줄: 모르는 furnish=%s (house · office · barracks · factory · warehouse · none)"), Root.Line, *Style));
+			}
+			TArray<FPiece> Low, Tall;
+			if (bHouse) { Low = { { TEXT("Bed"), 0.95, 2.05, false }, { TEXT("Sofa"), 2.0, 0.9, false }, { TEXT("Desk"), 1.4, 0.7, true } }; Tall = { { TEXT("Cabinet"), 1.0, 0.45, false } }; }
+			else if (bOffice) { Low = { { TEXT("Desk"), 1.4, 0.7, true } }; Tall = { { TEXT("Cabinet"), 1.0, 0.45, false }, { TEXT("Locker"), 1.2, 0.5, false } }; }
+			else if (bBarracks) { Low = { { TEXT("Bed"), 0.95, 2.05, false } }; Tall = { { TEXT("Locker"), 1.2, 0.5, false } }; }
+			else if (bFactory) { Low = { { TEXT("Workbench"), 2.0, 0.8, false }, { TEXT("Crate"), 0.8, 0.8, false } }; Tall = { { TEXT("Shelving"), 2.0, 0.6, false }, { TEXT("Locker"), 1.2, 0.5, false } }; }
+			else if (bWarehouse) { Low = { { TEXT("Pallets"), 1.0, 1.2, false }, { TEXT("CrateLong"), 0.6, 1.3, false }, { TEXT("BarrelOlive"), 0.6, 0.6, false }, { TEXT("Crate"), 0.8, 0.8, false } }; Tall = { { TEXT("Shelving"), 2.0, 0.6, false } }; }
+
+			auto EmitProp = [&](const TCHAR* Prop, double X, double Y, double Z, double LocalYaw)
+			{
+				FLBShape Piece = Root;
+				Piece.Kind = ELBShapeKind::Prop;
+				Piece.ActorKind = FName(Prop);
+				Piece.Name.Reset();
+				Piece.Props.Reset();
+				Piece.Material = NAME_None;
+				const FVector World = Rot.RotateVector(FVector(X, Y, 0.0));
+				Piece.Center = Root.Center + FVector2D(World.X, World.Y);
+				Piece.Size = FVector::OneVector;
+				Piece.Z = Root.Z + Z;
+				Piece.Yaw = FRotator::NormalizeAxis(Root.Yaw + LocalYaw);
+				Piece.bHasYaw = true;
+				Out.Add(Piece);
+			};
+
+			const bool bSplit = bStairs && InnerW >= 12.0 && (HallSouth - Wall) - (-InnerD * 0.5) >= 4.0;
+			const double RoomS = -InnerD * 0.5;
+			const double RoomN = bStairs ? HallSouth - Wall : InnerD * 0.5;
+			const double RoomMid = (RoomS + RoomN) * 0.5;
+			const double DoorA = -InnerW * 0.25;
+			const double DoorB = InnerW * 0.25;
+
+			for (int32 Floor = 0; Floor < Floors; ++Floor)
+			{
+				const double Z0 = Floor * H;
+				// 문 앞 — 이 층의 문 자리(바깥문은 1층만).
+				TArray<FVector2D> Doors;
+				if (Floor == 0)
+				{
+					if (P.Doors.Contains(TEXT("s"))) { Doors.Add(FVector2D(0.0, -InnerD * 0.5)); }
+					if (P.Doors.Contains(TEXT("n"))) { Doors.Add(FVector2D(0.0, InnerD * 0.5)); }
+					if (P.Doors.Contains(TEXT("w"))) { Doors.Add(FVector2D(-InnerW * 0.5, 0.0)); }
+					if (P.Doors.Contains(TEXT("e"))) { Doors.Add(FVector2D(InnerW * 0.5, 0.0)); }
+				}
+				if (bStairs)
+				{
+					Doors.Add(FVector2D(DoorA, RoomN));
+					Doors.Add(FVector2D(DoorB, RoomN));
+				}
+				if (bSplit)
+				{
+					Doors.Add(FVector2D(0.0, RoomMid));
+				}
+				auto NearDoor = [&Doors](const FVector2D& Center, double Reach)
+				{
+					for (const FVector2D& Door : Doors)
+					{
+						if (FVector2D::Distance(Door, Center) < 1.4 + Reach)
+						{
+							return true;
+						}
+					}
+					return false;
+				};
+
+				struct FRoom
+				{
+					double X0, X1, Y0, Y1;
+					bool bWestInterior, bEastInterior;
+				};
+				TArray<FRoom> Rooms;
+				if (bSplit)
+				{
+					Rooms.Add({ -InnerW * 0.5, -Wall * 0.5, RoomS, RoomN, false, true });
+					Rooms.Add({ Wall * 0.5, InnerW * 0.5, RoomS, RoomN, true, false });
+				}
+				else
+				{
+					Rooms.Add({ -InnerW * 0.5, InnerW * 0.5, RoomS, RoomN, false, false });
+				}
+
+				for (int32 RoomIndex = 0; RoomIndex < Rooms.Num(); ++RoomIndex)
+				{
+					const FRoom& Room = Rooms[RoomIndex];
+					FRandomStream Random(static_cast<int32>(HashCombine(GetTypeHash(Root.Line), GetTypeHash(Floor * 31 + RoomIndex))));
+					TArray<FBox2D> Taken;
+					// 벽 하나 — 시작 · 끝 · 안쪽 방향, 높은 것을 세워도 되나(창이 없나).
+					struct FWallRun
+					{
+						FVector2D From;
+						FVector2D To;
+						FVector2D Inward;
+						bool bTallOk;
+					};
+					const bool bNorthInterior = bStairs;
+					const bool bNoWindows = !P.bWindows;
+					const FWallRun Runs[4] = {
+						{ { Room.X0, Room.Y0 }, { Room.X1, Room.Y0 }, { 0.0, 1.0 }, bNoWindows },
+						{ { Room.X0, Room.Y1 }, { Room.X1, Room.Y1 }, { 0.0, -1.0 }, bNoWindows || bNorthInterior },
+						{ { Room.X0, Room.Y0 }, { Room.X0, Room.Y1 }, { 1.0, 0.0 }, bNoWindows || Room.bWestInterior },
+						{ { Room.X1, Room.Y0 }, { Room.X1, Room.Y1 }, { -1.0, 0.0 }, bNoWindows || Room.bEastInterior },
+					};
+					for (int32 RunIndex = 0; RunIndex < 4; ++RunIndex)
+					{
+						const FWallRun& WallRun = Runs[RunIndex];
+						const TArray<FPiece>& Pool = WallRun.bTallOk && Tall.Num() > 0 ? Tall : Low;
+						if (Pool.Num() == 0)
+						{
+							continue;
+						}
+						const FVector2D Dir = (WallRun.To - WallRun.From).GetSafeNormal();
+						const double Length = FVector2D::Distance(WallRun.From, WallRun.To);
+						const double Yaw = FMath::RadiansToDegrees(FMath::Atan2(WallRun.Inward.Y, WallRun.Inward.X));
+						double Cursor = 0.35;
+						int32 Pick = Random.RandRange(0, Pool.Num() - 1);
+						while (Cursor < Length - 0.35)
+						{
+							const FPiece& Piece = Pool[Pick % Pool.Num()];
+							if (Cursor + Piece.Along > Length - 0.35)
+							{
+								break;
+							}
+							const FVector2D Center = WallRun.From + Dir * (Cursor + Piece.Along * 0.5) + WallRun.Inward * (Piece.Depth * 0.5 + 0.04);
+							const FVector2D HalfExtent = (Dir * Piece.Along * 0.5).GetAbs() + (WallRun.Inward * Piece.Depth * 0.5).GetAbs() + FVector2D(0.15, 0.15);
+							const FBox2D Box(Center - HalfExtent, Center + HalfExtent);
+							const bool bOverlap = Taken.ContainsByPredicate([&Box](const FBox2D& Other) { return Other.Intersect(Box); });
+							if (NearDoor(Center, FMath::Max(Piece.Along, Piece.Depth) * 0.5) || bOverlap)
+							{
+								Cursor += 0.5;
+								continue;
+							}
+							EmitProp(Piece.Prop, Center.X, Center.Y, Z0, Yaw);
+							Taken.Add(Box);
+							if (Piece.bChair)
+							{
+								// 책상 앞 의자 — 벽(책상)을 본다.
+								const FVector2D Seat = Center + WallRun.Inward * (Piece.Depth * 0.5 + 0.4);
+								EmitProp(TEXT("Chair"), Seat.X, Seat.Y, Z0, Yaw + 180.0);
+							}
+							Cursor += Piece.Along + Random.FRandRange(0.4, 1.2);
+							++Pick;
+						}
+					}
+
+					// ---- 가운데 — 벽 가구에서 1.3m 띄운 안쪽.
+					const double CX0 = Room.X0 + 2.4, CX1 = Room.X1 - 2.4, CY0 = Room.Y0 + 2.4, CY1 = Room.Y1 - 2.4;
+					if (CX1 <= CX0 || CY1 <= CY0)
+					{
+						continue;
+					}
+					const FVector2D Mid((CX0 + CX1) * 0.5, (CY0 + CY1) * 0.5);
+					auto CenterFree = [&](const FVector2D& C, double Reach)
+					{
+						const FBox2D Box(C - FVector2D(Reach, Reach), C + FVector2D(Reach, Reach));
+						return !NearDoor(C, Reach) && !Taken.ContainsByPredicate([&Box](const FBox2D& Other) { return Other.Intersect(Box); });
+					};
+					if (bFactory || bWarehouse)
+					{
+						// 공장 · 창고 — 가운데를 기계 · 선반 줄로(통로 2.5m). 방 싸움이 아니라 "줄 사이" 싸움이 된다(타르코프 공장).
+						const TCHAR* Row = bFactory ? TEXT("Machine") : TEXT("Shelving");
+						const double StepX = bFactory ? 5.0 : 3.2;
+						const double StepY = bFactory ? 4.0 : 4.5;
+						for (double X = CX0 + 1.3; X <= CX1 - 1.3; X += StepX)
+						{
+							for (double Y = CY0 + 1.0; Y <= CY1 - 1.0; Y += StepY)
+							{
+								if (CenterFree(FVector2D(X, Y), 1.5))
+								{
+									EmitProp(Row, X, Y, Z0, bFactory ? 0.0 : 90.0);
+									Taken.Add(FBox2D(FVector2D(X, Y) - FVector2D(1.5, 1.5), FVector2D(X, Y) + FVector2D(1.5, 1.5)));
+								}
+							}
+						}
+						// 1층 넓은 방이면 지게차 하나 — 통로 끝에.
+						if (Floor == 0 && (CX1 - CX0) > 6.0 && CenterFree(FVector2D(CX1 - 0.5, CY0 + 0.5), 1.6))
+						{
+							EmitProp(TEXT("Forklift"), CX1 - 0.5, CY0 + 0.5, Z0, Random.FRandRange(0.0, 360.0));
+						}
+					}
+					else if (CenterFree(Mid, 1.6))
+					{
+						// 집 · 사무실 · 막사 — 가운데 탁자와 의자(앉는 쪽이 탁자를 본다).
+						const double TableYaw = (Random.FRand() < 0.5f) ? 0.0 : 90.0;
+						EmitProp(TEXT("Table"), Mid.X, Mid.Y, Z0, TableYaw);
+						const FVector2D Across = FVector2D(1.0, 0.0).GetRotated(TableYaw);
+						const FVector2D Side = FVector2D(0.0, 1.0).GetRotated(TableYaw);
+						EmitProp(TEXT("Chair"), Mid.X + Side.X * 0.75, Mid.Y + Side.Y * 0.75, Z0, TableYaw - 90.0);
+						EmitProp(TEXT("Chair"), Mid.X - Side.X * 0.75, Mid.Y - Side.Y * 0.75, Z0, TableYaw + 90.0);
+						if ((Random.FRand() < 0.5f))
+						{
+							EmitProp(TEXT("Chair"), Mid.X + Across.X * 1.1, Mid.Y + Across.Y * 1.1, Z0, TableYaw + 180.0);
+						}
+					}
+				}
+			}
+		}
+
+		/**
 		 * **층 띠 · 처마** — 층이 바뀌는 선마다 바깥에 얇은 띠, 지붕 가장자리에 처마 한 줄. 네모 상자가 층을 가진 건물로 읽힌다.
 		 */
 		if (P.bTrim)
@@ -610,6 +839,15 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 					const FString Value = Tokens[T].RightChop(6);
 					Out.bDress = !(Value.Equals(TEXT("off"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("false"), ESearchCase::IgnoreCase) || Value == TEXT("0"));
 				}
+				else if (Tokens[T].StartsWith(TEXT("scatter="), ESearchCase::IgnoreCase))
+				{
+					Out.ScatterScale = FMath::Clamp(FCString::Atod(*Tokens[T].RightChop(8)), 0.0, 4.0);
+				}
+				else if (Tokens[T].StartsWith(TEXT("navroads="), ESearchCase::IgnoreCase))
+				{
+					const FString Value = Tokens[T].RightChop(9);
+					Out.bNavRoads = Value.Equals(TEXT("on"), ESearchCase::IgnoreCase) || Value.Equals(TEXT("true"), ESearchCase::IgnoreCase) || Value == TEXT("1");
+				}
 				else if (Out.Name.IsEmpty())
 				{
 					Out.Name = Tokens[T];
@@ -681,6 +919,17 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Building.Floors = Kind == TEXT("tower") ? 8 : 2;
 			Building.bRoofAccess = Kind == TEXT("tower");
 		}
+		else if (Kind == TEXT("navzone"))
+		{
+			Shape.Kind = ELBShapeKind::NavZone;
+			Shape.Size = FVector(200.0, 200.0, 0.0);
+		}
+		else if (Kind == TEXT("forest"))
+		{
+			// 숲 구역 — 크기 칸이 네모(가로 · 세로), 밀도 · 빈터 · 소품은 `이름=값`(`Shape.Props`)으로 받는다.
+			Shape.Kind = ELBShapeKind::Forest;
+			Shape.Size = FVector(40.0, 40.0, 0.0);
+		}
 		else if (Kind == TEXT("prop"))
 		{
 			// 소품 — 첫 낱말이 설정 `Props`의 이름, 크기 칸은 배율(1 = 모델 그대로).
@@ -703,7 +952,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		}
 		else
 		{
-			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop)"), *Tokens[0]));
+			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop · Forest · NavZone)"), *Tokens[0]));
 			continue;
 		}
 
@@ -853,6 +1102,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				else if (bBuilding && Lower == TEXT("ledgemat"))
 				{
 					Building.LedgeMaterial = FName(*Value);
+				}
+				else if (bBuilding && Lower == TEXT("furnish"))
+				{
+					Building.Furnish = Value.ToLower();
 				}
 				else
 				{
