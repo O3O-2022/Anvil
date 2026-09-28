@@ -86,7 +86,11 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UInstancedStaticMeshComponent>> PropLayers;
 	TArray<FName> PropLayerNames;
-	UInstancedStaticMeshComponent* GetPropLayer(FName PropName);
+	/**
+	 * 소품 층 — **종류 × 1km 칸**마다 하나. 맵 전체에 종류당 하나면 내비 타일 하나를 지을 때마다 그 종류의 인스턴스 전부(8km 맵 13만 개)를 뒤졌고, 판 중 내비
+	 * 생성이 게임 스레드 프레임당 300ms를 넘었다. 칸이면 타일이 제 둘레 칸만 본다.
+	 */
+	UInstancedStaticMeshComponent* GetPropLayer(FName PropName, FIntPoint Chunk = FIntPoint::ZeroValue);
 	/** 스펙의 `Prop` 줄 + 저절로 꾸미기(`ULevelBuilderSettings`의 Dressing). */
 	void BuildProps();
 	/** 꾸미기가 엄폐를 덮을 수 있나(그 소품이 설정에 있나) — 덮으면 상자는 보이지 않는 충돌만 남는다. */
@@ -102,6 +106,13 @@ private:
 	/** 지형 메쉬(`Terrain` 줄) — 스펙에서 다시 지어진다(같은 씨앗이면 같은 땅 — 손님도 스스로 짓는다). */
 	UPROPERTY(Transient)
 	TObjectPtr<class UProceduralMeshComponent> TerrainMesh;
+
+	/**
+	 * **지형 조각** — 칸 40 × 40마다 부품 하나(`TerrainMesh`가 첫 조각). 맵 전체가 메쉬 하나면 내비 타일 하나를 지을 때마다 그 전체(8km 맵에서 삼각형 20만)를
+	 * 훑어서, 판 중 내비 생성이 게임 스레드 프레임당 500ms였다. 조각이면 타일이 제 둘레 조각만 본다 — 그리기도 조각마다 화면 밖을 버린다.
+	 */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UProceduralMeshComponent>> TerrainChunks;
 	TArray<float> TerrainHeights;
 	int32 TerrainNX = 0;
 	int32 TerrainNY = 0;

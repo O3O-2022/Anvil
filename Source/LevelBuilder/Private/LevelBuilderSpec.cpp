@@ -250,6 +250,12 @@ namespace LBBuilding
 		const double LaneB = LaneA - LaneWidth;                           // 그 남쪽 줄
 		const double HallSouth = LaneB - LaneWidth * 0.5;                 // 계단 복도의 남쪽 끝
 
+		/**
+		 * **1층 바닥판**(5cm) — 없으면 1층 방바닥이 땅(풀밭 · 흙)이라 집 안이 들판처럼 보였다(2026-09-28 `tour` 방 사진). 5cm라 걸음 · 계단 첫 단을
+		 * 막지 않고, 검사는 땅 높이로 본다(낮은 판은 걸어서 넘는다).
+		 */
+		Emit(ELBShapeKind::Platform, 0.0, 0.0, InnerW, InnerD, 0.0, 0.05, P.FloorMaterial);
+
 		for (int32 Floor = 0; Floor < Floors; ++Floor)
 		{
 			const double Z0 = Floor * H;

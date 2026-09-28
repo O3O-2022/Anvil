@@ -1,6 +1,7 @@
 // Level Builder
 
 #include "LevelBuilderInstance.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
 
 #include "ProceduralMeshComponent.h"
 #include "AI/NavigationSystemBase.h"
@@ -211,9 +212,9 @@ namespace LBBuild
 			else if (Spec.bNavRoads && Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z < 0.2
 				&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt")))
 			{
-				// 길 띠 — 길 폭 양옆 15m(길가 엄폐 · 차가 비켜 설 자리).
+				// 길 띠 — 길 폭 양옆 10m(길가 엄폐 · 차가 비켜 설 자리 — 15m였을 때 8km 맵 내비가 무거웠다).
 				const bool bAlongX = Shape.Size.X >= Shape.Size.Y;
-				const FVector2D Size = bAlongX ? FVector2D(Shape.Size.X, Shape.Size.Y + 30.0) : FVector2D(Shape.Size.X + 30.0, Shape.Size.Y);
+				const FVector2D Size = bAlongX ? FVector2D(Shape.Size.X, Shape.Size.Y + 20.0) : FVector2D(Shape.Size.X + 20.0, Shape.Size.Y);
 				AddBounds(Shape.Center, Size, Shape.Yaw);
 				++Zones;
 			}
@@ -748,9 +749,10 @@ namespace LBDress
 	}
 }
 
-UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropName)
+UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropName, FIntPoint Chunk)
 {
-	const int32 Found = PropLayerNames.IndexOfByKey(PropName);
+	const FName Key(*FString::Printf(TEXT("%s@%d_%d"), *PropName.ToString(), Chunk.X, Chunk.Y));
+	const int32 Found = PropLayerNames.IndexOfByKey(Key);
 	if (Found != INDEX_NONE && PropLayers.IsValidIndex(Found) && PropLayers[Found])
 	{
 		return PropLayers[Found];
@@ -763,7 +765,12 @@ UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropNam
 		Errors.AddUnique(FString::Printf(TEXT("소품 `%s`가 설정(Props)에 없거나 메쉬가 없다"), *PropName.ToString()));
 		return nullptr;
 	}
-	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("LBProp_%s"), *PropName.ToString()), RF_Transient);
+	/**
+	 * **계층 인스턴스(HISM)** — 묶음마다 화면 밖 · 먼 거리를 통째로 버린다. 일반 인스턴스(ISM)는 부품 경계(맵 전체)가 보이면 인스턴스를 **전부** GPU로
+	 * 보내고 거리 컷은 정점 셰이더에서야 한다 — 8km 맵(소품 13만 개)에서 GPU가 한 프레임 640ms였다(2026-09-28, 내장 그래픽). 숲 도구(폴리지)가 이것을 쓰는 까닭.
+	 */
+	UInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this,
+		*FString::Printf(TEXT("LBProp_%s_%d_%d"), *PropName.ToString(), Chunk.X + 1000, Chunk.Y + 1000), RF_Transient);
 	Component->SetupAttachment(GetRootComponent());
 	Component->SetMobility(EComponentMobility::Movable);
 	Component->SetStaticMesh(Mesh);
@@ -791,7 +798,7 @@ UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropNam
 	}
 	Component->RegisterComponent();
 	PropLayers.Add(Component);
-	PropLayerNames.Add(PropName);
+	PropLayerNames.Add(Key);
 	return Component;
 }
 
@@ -1094,31 +1101,56 @@ void ALevelBuilderInstance::BuildProps()
 			}
 			const FString* DensityText = Forest.Props.Find(TEXT("density"));
 			const FString* GapsText = Forest.Props.Find(TEXT("gaps"));
-			const FString* PropsText = Forest.Props.Find(TEXT("props"));
+			const FString* RatioText = Forest.Props.Find(TEXT("undergrowth_ratio"));
 			const double Density = DensityText ? FMath::Max(1.0, FCString::Atod(**DensityText)) : Settings->ForestDensity;
 			const double Gaps = GapsText ? FMath::Clamp(FCString::Atod(**GapsText), 0.0, 0.9) : 0.2;
-			TArray<FName> Pool;
-			if (PropsText)
+			const double Ratio = RatioText ? FMath::Max(0.0, FCString::Atod(**RatioText)) : Settings->ForestUndergrowthRatio;
+			/**
+			 * **나무 크기 배율**(`treescale=1.4`) — 넓은 맵의 큰 숲은 그루 수를 늘리는 대신 나무를 키운다. 그리기 비용은 그루 수에 비례하고 가려지는 넓이는
+			 * 크기에 비례해서, 같은 비용으로 더 빽빽해 보인다(8km 맵 숲이 헥타르당 150그루로는 공원이었다).
+			 */
+			const FString* TreeScaleText = Forest.Props.Find(TEXT("treescale"));
+			const double TreeScale = TreeScaleText ? FMath::Clamp(FCString::Atod(**TreeScaleText), 0.3, 3.0) : 1.0;
+			auto ReadList = [&Forest](const TCHAR* Key, const TArray<FName>& Fallback)
 			{
-				TArray<FString> Names;
-				PropsText->ParseIntoArray(Names, TEXT(","), true);
-				for (const FString& Name : Names)
+				TArray<FName> Out;
+				if (const FString* Text = Forest.Props.Find(Key))
 				{
-					Pool.Add(FName(*Name.TrimStartAndEnd()));
+					TArray<FString> Names;
+					Text->ParseIntoArray(Names, TEXT(","), true);
+					for (const FString& Name : Names)
+					{
+						Out.Add(FName(*Name.TrimStartAndEnd()));
+					}
 				}
-			}
-			if (Pool.Num() == 0)
-			{
-				Pool = Settings->ForestProps;
-			}
-			if (Pool.Num() == 0)
+				return Out.Num() > 0 ? Out : Fallback;
+			};
+			const TArray<FName> Trees = ReadList(TEXT("props"), Settings->ForestProps);
+			const TArray<FName> Floor = ReadList(TEXT("undergrowth"), Settings->ForestUndergrowth);
+			if (Trees.Num() == 0)
 			{
 				continue;
 			}
 			const bool bMirrorToo = !Forest.bNoMirror && !Mode.IsEmpty();
 			FRandomStream Random(Seed(Forest, 0xF0E5));
 			const double Hectares = Forest.Size.X * Forest.Size.Y / 10000.0;
-			const int32 Want = FMath::RoundToInt(Hectares * Density * (1.0 - Gaps) * (bMirrorToo ? 0.5 : 1.0));
+			/**
+			 * 나무 수는 **구역 넓이 그대로** — 대칭의 반쪽 버리기는 뽑은 자리에서 한다(`OnSourceHalf`). 예전에는 빈 땅 흩기를 따라 대칭이면 수를 반으로
+			 * 깎았는데, 숲 구역은 대개 한쪽 안에 통째로 있어서 밀도가 그대로 반이 됐다(버린 자리가 없으니).
+			 */
+			const int32 WantTrees = FMath::RoundToInt(Hectares * Density * (1.0 - Gaps));
+			const int32 WantFloor = FMath::RoundToInt(WantTrees * Ratio);
+			const FVector2D Half(Forest.Size.X * 0.5, Forest.Size.Y * 0.5);
+			// 이 구역에 닿는 것만 — 수 km 맵에서 나무 수만 그루마다 걸리는 것 수천 개를 다 훑으면 판이 열리는 데 몇 분이다.
+			const double Reach = Half.Size() + 30.0;
+			TArray<LBDress::FObstacle> Near;
+			for (const LBDress::FObstacle& O : Obstacles)
+			{
+				if (FVector2D::Distance(O.Center, Forest.Center) < Reach + O.HalfSize.Size() + O.Radius)
+				{
+					Near.Add(O);
+				}
+			}
 			TMap<FIntPoint, TArray<FVector2D>> Grid;
 			constexpr double CellM = 6.0;
 			auto TooClose = [&Grid](const FVector2D& P, double MinDist)
@@ -1142,62 +1174,84 @@ void ALevelBuilderInstance::BuildProps()
 				}
 				return false;
 			};
-			const FVector2D Half(Forest.Size.X * 0.5, Forest.Size.Y * 0.5);
 			const float NoiseOffset = static_cast<float>(Random.FRandRange(0.0, 1000.0));
-			int32 Placed = 0;
-			for (int32 Try = 0; Try < Want * 6 && Placed < Want; ++Try)
+			/** 한 벌(나무 또는 숲 바닥) — 간격: 나무끼리 3m, 바닥은 1m(나무 곁에도 선다). */
+			auto Scatter = [&](const TArray<FName>& Pool, int32 Want, bool bTrees)
 			{
-				const FVector2D Local(Random.FRandRange(-Half.X, Half.X), Random.FRandRange(-Half.Y, Half.Y));
-				const FVector2D P = Forest.Center + Local.GetRotated(Forest.Yaw);
-				if (FMath::Abs(P.X) > HalfX - 3.0 || FMath::Abs(P.Y) > HalfY - 3.0)
+				int32 Placed = 0;
+				if (Pool.Num() == 0)
 				{
-					continue;
+					return Placed;
 				}
-				// 반쪽만 뽑는다(대칭이면 거울이 나머지를) — 축을 넘는 숲도 겹쳐 두 그루가 되지 않게.
-				if (bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0)))
+				for (int32 Try = 0; Try < Want * 6 && Placed < Want; ++Try)
 				{
-					continue;
+					const FVector2D Local(Random.FRandRange(-Half.X, Half.X), Random.FRandRange(-Half.Y, Half.Y));
+					const FVector2D P = Forest.Center + Local.GetRotated(Forest.Yaw);
+					if (FMath::Abs(P.X) > HalfX - 3.0 || FMath::Abs(P.Y) > HalfY - 3.0)
+					{
+						continue;
+					}
+					if (bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0)))
+					{
+						continue;
+					}
+					// 빈터 — 40m 크기의 잡음이 문턱 아래인 곳은 비운다. 가장자리로 갈수록 성기게(숲이 칼로 자른 네모가 아니게).
+					const float Noise = FMath::PerlinNoise2D(FVector2D(P.X / 40.0 + NoiseOffset, P.Y / 40.0 - NoiseOffset)) * 0.5f + 0.5f;
+					const double Edge = FMath::Min(Half.X - FMath::Abs(Local.X), Half.Y - FMath::Abs(Local.Y));
+					const double EdgeThin = FMath::Clamp(Edge / 12.0, 0.25, 1.0);
+					if (Noise < Gaps || Random.FRand() > EdgeThin)
+					{
+						continue;
+					}
+					const FName Prop = Pool[Random.RandRange(0, Pool.Num() - 1)];
+					const FVector B = Bounds(Prop);
+					if (B.IsNearlyZero())
+					{
+						continue;
+					}
+					if (TooClose(P, bTrees ? 3.0 : 1.0) || LBDress::Blocked(Near, P, FMath::Min(B.X, B.Y) * 0.25 + 1.5, 0.0, INDEX_NONE))
+					{
+						continue;
+					}
+					const double Scale = Random.FRandRange(0.75, 1.3) * (bTrees ? TreeScale : 1.0);
+					Emit({ Prop, FTransform(FRotator(0.0, Random.FRandRange(0.0, 360.0), 0.0), FVector(P.X * 100.0, P.Y * 100.0, 0.0), FVector(Scale)) }, bMirrorToo);
+					if (bTrees)
+					{
+						Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / CellM), FMath::FloorToInt(P.Y / CellM))).Add(P);
+					}
+					++Placed;
 				}
-				// 빈터 — 40m 크기의 잡음이 문턱 아래인 곳은 비운다. 가장자리로 갈수록 성기게(숲이 칼로 자른 네모가 아니게).
-				const float Noise = FMath::PerlinNoise2D(FVector2D(P.X / 40.0 + NoiseOffset, P.Y / 40.0 - NoiseOffset)) * 0.5f + 0.5f;
-				const double Edge = FMath::Min(Half.X - FMath::Abs(Local.X), Half.Y - FMath::Abs(Local.Y));
-				const double EdgeThin = FMath::Clamp(Edge / 12.0, 0.25, 1.0);
-				if (Noise < Gaps || Random.FRand() > EdgeThin)
-				{
-					continue;
-				}
-				const FName Prop = Pool[Random.RandRange(0, Pool.Num() - 1)];
-				const FVector B = Bounds(Prop);
-				if (B.IsNearlyZero())
-				{
-					continue;
-				}
-				// 줄기 둘레는 비운다 — 나무 사이를 걸어 지나가고 AI가 끼지 않게(작은 것은 1m, 나무는 3m 간격).
-				const double Keep = B.Z > 4.0 ? 3.0 : 1.0;
-				if (TooClose(P, Keep) || LBDress::Blocked(Obstacles, P, FMath::Min(B.X, B.Y) * 0.25 + 1.5, 0.0, INDEX_NONE))
-				{
-					continue;
-				}
-				const double Scale = Random.FRandRange(0.75, 1.3);
-				Emit({ Prop, FTransform(FRotator(0.0, Random.FRandRange(0.0, 360.0), 0.0), FVector(P.X * 100.0, P.Y * 100.0, 0.0), FVector(Scale)) }, bMirrorToo);
-				Grid.FindOrAdd(FIntPoint(FMath::FloorToInt(P.X / CellM), FMath::FloorToInt(P.Y / CellM))).Add(P);
-				++Placed;
-			}
-			UE_LOG(LogLevelBuilder, Log, TEXT("%s 숲(%d째 줄): %d/%d그루 · %.1fha · 밀도 %.0f · 빈터 %.0f%%"), *Spec.Name, Forest.Line, Placed, Want, Hectares, Density, Gaps * 100.0);
+				return Placed;
+			};
+			const int32 PlacedTrees = Scatter(Trees, WantTrees, true);
+			const int32 PlacedFloor = Scatter(Floor, WantFloor, false);
+			UE_LOG(LogLevelBuilder, Log, TEXT("%s 숲(%d째 줄): 나무 %d/%d · 바닥 %d/%d · %.1fha · 밀도 %.0f · 빈터 %.0f%% · 걸리는 것 %d"), *Spec.Name, Forest.Line,
+				PlacedTrees, WantTrees, PlacedFloor, WantFloor, Hectares, Density, Gaps * 100.0, Near.Num());
 		}
 	}
 
 	TMap<FName, int32> Counts;
+	/**
+	 * **종류마다 한 번에 넣는다**(`AddInstances`). 하나씩(`AddInstance`) 넣으면 넣을 때마다 그리기 · 충돌 · 내비 갱신이 돌아, 8km 맵(소품 8만 개)에서
+	 * 판이 열리는 데 30초가 걸렸다(2026-09-28 접경지대). 흩기 자체는 0.1초였다.
+	 */
+	TMap<UInstancedStaticMeshComponent*, TArray<FTransform>> Batches;
 	for (const LBDress::FItem& Item : Items)
 	{
-		if (UInstancedStaticMeshComponent* Layer = GetPropLayer(Item.Prop))
+		const FVector At = Item.Transform.GetLocation();
+		const FIntPoint Chunk(FMath::FloorToInt(At.X / 100000.0), FMath::FloorToInt(At.Y / 100000.0));
+		if (UInstancedStaticMeshComponent* Layer = GetPropLayer(Item.Prop, Chunk))
 		{
 			// 지형 위에 앉힌다(평평하게 누른 곳은 0이라 예전과 같다).
 			FTransform OnGround = Item.Transform;
 			OnGround.AddToTranslation(FVector(0.0, 0.0, GetTerrainHeight(FVector2D(OnGround.GetLocation()))));
-			Layer->AddInstance(OnGround);
+			Batches.FindOrAdd(Layer).Add(OnGround);
 			Counts.FindOrAdd(Item.Prop)++;
 		}
+	}
+	for (TPair<UInstancedStaticMeshComponent*, TArray<FTransform>>& Batch : Batches)
+	{
+		Batch.Key->AddInstances(Batch.Value, false);
 	}
 	if (Items.Num() > 0)
 	{
@@ -1277,6 +1331,13 @@ void ALevelBuilderInstance::BuildTerrain()
 		{
 			TerrainMesh->ClearAllMeshSections();
 		}
+		for (UProceduralMeshComponent* Chunk : TerrainChunks)
+		{
+			if (Chunk && Chunk != TerrainMesh)
+			{
+				Chunk->ClearAllMeshSections();
+			}
+		}
 		return;
 	}
 	if (!TerrainMesh)
@@ -1330,46 +1391,85 @@ void ALevelBuilderInstance::BuildTerrain()
 		}
 	}
 
-	TArray<FVector> Vertices;
-	TArray<int32> Triangles;
-	TArray<FVector> Normals;
-	TArray<FVector2D> UVs;
-	TArray<FProcMeshTangent> Tangents;
-	Vertices.Reserve(TerrainNX * TerrainNY);
-	for (int32 Y = 0; Y < TerrainNY; ++Y)
+	// ---- 조각마다 메쉬 하나(칸 40 × 40). 이웃 조각과 가장자리 정점을 같이 써서 틈이 없다. 법선은 전체 높이로 잰다(이음매에서 빛이 안 꺾인다).
+	constexpr int32 ChunkCells = 40;
+	const int32 ChunksX = FMath::DivideAndRoundUp(TerrainNX - 1, ChunkCells);
+	const int32 ChunksY = FMath::DivideAndRoundUp(TerrainNY - 1, ChunkCells);
+	const int32 ChunkCount = ChunksX * ChunksY;
+	if (TerrainChunks.Num() == 0 || TerrainChunks[0] != TerrainMesh)
 	{
-		for (int32 X = 0; X < TerrainNX; ++X)
+		TerrainChunks.Insert(TerrainMesh, 0);
+	}
+	while (TerrainChunks.Num() < ChunkCount)
+	{
+		UProceduralMeshComponent* Chunk = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("TerrainChunk_%d"), TerrainChunks.Num()), RF_Transient);
+		Chunk->SetupAttachment(GetRootComponent());
+		Chunk->bUseComplexAsSimpleCollision = true;
+		Chunk->SetCollisionProfileName(TEXT("BlockAll"));
+		Chunk->SetCanEverAffectNavigation(true);
+		Chunk->RegisterComponent();
+		TerrainChunks.Add(Chunk);
+	}
+	for (int32 Extra = ChunkCount; Extra < TerrainChunks.Num(); ++Extra)
+	{
+		if (TerrainChunks[Extra])
 		{
-			Vertices.Add(FVector((-Half.X + X * Cell) * 100.0, (-Half.Y + Y * Cell) * 100.0, TerrainHeights[Y * TerrainNX + X]));
-			UVs.Add(FVector2D(X * Cell / 4.0, Y * Cell / 4.0));
-			// 법선 — 이웃 높이 차로(중앙 차분).
-			const float L = TerrainHeights[Y * TerrainNX + FMath::Max(0, X - 1)];
-			const float R = TerrainHeights[Y * TerrainNX + FMath::Min(TerrainNX - 1, X + 1)];
-			const float D = TerrainHeights[FMath::Max(0, Y - 1) * TerrainNX + X];
-			const float U = TerrainHeights[FMath::Min(TerrainNY - 1, Y + 1) * TerrainNX + X];
-			Normals.Add(FVector(L - R, D - U, 2.0 * Cell * 100.0).GetSafeNormal());
+			TerrainChunks[Extra]->ClearAllMeshSections();
 		}
 	}
-	Triangles.Reserve((TerrainNX - 1) * (TerrainNY - 1) * 6);
-	for (int32 Y = 0; Y < TerrainNY - 1; ++Y)
-	{
-		for (int32 X = 0; X < TerrainNX - 1; ++X)
-		{
-			const int32 I = Y * TerrainNX + X;
-			// 위에서 보아 시계 방향이 엔진의 앞면(왼손 좌표).
-			Triangles.Append({ I, I + TerrainNX, I + 1, I + 1, I + TerrainNX, I + TerrainNX + 1 });
-		}
-	}
-	TerrainMesh->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
 	const FName MaterialName = !Spec.TerrainMaterial.IsNone() ? Spec.TerrainMaterial : Spec.FloorMaterial;
-	if (UMaterialInterface* Material = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName))
+	UMaterialInterface* TerrainMaterial = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName);
+	for (int32 CY = 0; CY < ChunksY; ++CY)
 	{
-		TerrainMesh->SetMaterial(0, Material);
+		for (int32 CX = 0; CX < ChunksX; ++CX)
+		{
+			const int32 X0 = CX * ChunkCells;
+			const int32 Y0 = CY * ChunkCells;
+			const int32 X1 = FMath::Min(X0 + ChunkCells, TerrainNX - 1);
+			const int32 Y1 = FMath::Min(Y0 + ChunkCells, TerrainNY - 1);
+			const int32 W = X1 - X0 + 1;
+			TArray<FVector> Vertices;
+			TArray<int32> Triangles;
+			TArray<FVector> Normals;
+			TArray<FVector2D> UVs;
+			TArray<FProcMeshTangent> Tangents;
+			Vertices.Reserve(W * (Y1 - Y0 + 1));
+			for (int32 Y = Y0; Y <= Y1; ++Y)
+			{
+				for (int32 X = X0; X <= X1; ++X)
+				{
+					Vertices.Add(FVector((-Half.X + X * Cell) * 100.0, (-Half.Y + Y * Cell) * 100.0, TerrainHeights[Y * TerrainNX + X]));
+					UVs.Add(FVector2D(X * Cell / 4.0, Y * Cell / 4.0));
+					// 법선 — 이웃 높이 차로(중앙 차분).
+					const float L = TerrainHeights[Y * TerrainNX + FMath::Max(0, X - 1)];
+					const float R = TerrainHeights[Y * TerrainNX + FMath::Min(TerrainNX - 1, X + 1)];
+					const float D = TerrainHeights[FMath::Max(0, Y - 1) * TerrainNX + X];
+					const float U = TerrainHeights[FMath::Min(TerrainNY - 1, Y + 1) * TerrainNX + X];
+					Normals.Add(FVector(L - R, D - U, 2.0 * Cell * 100.0).GetSafeNormal());
+				}
+			}
+			Triangles.Reserve((X1 - X0) * (Y1 - Y0) * 6);
+			for (int32 Y = 0; Y < Y1 - Y0; ++Y)
+			{
+				for (int32 X = 0; X < X1 - X0; ++X)
+				{
+					const int32 I = Y * W + X;
+					// 위에서 보아 시계 방향이 엔진의 앞면(왼손 좌표).
+					Triangles.Append({ I, I + W, I + 1, I + 1, I + W, I + W + 1 });
+				}
+			}
+			UProceduralMeshComponent* Chunk = TerrainChunks[CY * ChunksX + CX];
+			Chunk->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
+			if (TerrainMaterial)
+			{
+				Chunk->SetMaterial(0, TerrainMaterial);
+			}
+			// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
+			Chunk->UpdateBounds();
+			FNavigationSystem::UpdateComponentData(*Chunk);
+		}
 	}
-	// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
-	TerrainMesh->UpdateBounds();
-	FNavigationSystem::UpdateComponentData(*TerrainMesh);
-	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 지형 %dx%d(칸 %.0fm, 높이 %.0fm, 씨앗 %d)"), *Spec.Name, TerrainNX, TerrainNY, Cell, Spec.TerrainHeight, Spec.TerrainSeed);
+	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 지형 %dx%d(칸 %.0fm, 높이 %.0fm, 씨앗 %d, 조각 %d)"), *Spec.Name, TerrainNX, TerrainNY, Cell, Spec.TerrainHeight, Spec.TerrainSeed, ChunkCount);
 }
 
 float ALevelBuilderInstance::GetTerrainHeight(const FVector2D& LocalCm) const

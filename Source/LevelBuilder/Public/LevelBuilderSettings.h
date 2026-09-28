@@ -250,16 +250,25 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
 	TArray<FLBGroundSet> GroundSets;
 
-	/** 숲 구역(`Forest`)에 흩을 것 — 스펙이 `props=`를 안 적으면(여러 번 적으면 그만큼 자주). */
+	/** 숲 구역(`Forest`)의 **나무** — 스펙이 `props=`를 안 적으면(여러 번 적으면 그만큼 자주). 밀도는 이것만 센다. */
 	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
 	TArray<FName> ForestProps;
 
+	/** 숲 바닥(덤불 · 고사리 · 쓰러진 통나무 · 그루터기 · 바위) — 나무 사이를 채운다. 스펙 `undergrowth=`가 덮는다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing")
+	TArray<FName> ForestUndergrowth;
+
 	/**
-	 * **숲 구역의 기본 밀도**(헥타르당, 빈터 빼기 전). 140 — 걸어 지나갈 틈(나무 사이 평균 8m)은 남고, 50m 너머는 줄기에 가린다. 현실 숲(400~
-	 * 1000)만큼 빽빽하면 교전 거리가 10m가 되고 인스턴스가 저사양 목표를 넘는다.
+	 * **숲 구역의 기본 밀도 — 헥타르당 나무**(빈터 빼기 전). 260 — 나무 사이 평균 6m, 30~60m 너머는 줄기에 가린다(설계한 숲 안 교전 거리).
+	 * 처음에는 140에 덤불까지 세어 실제 나무가 헥타르당 37그루였고, 사진에서 숲이 아니라 공원이었다(2026-09-28 `tour`). 현실 숲(400~1000)만큼이면
+	 * 교전이 10m가 되고 저사양이 못 버틴다.
 	 */
 	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "1.0"))
-	float ForestDensity = 140.f;
+	float ForestDensity = 260.f;
+
+	/** 나무 하나에 숲 바닥 몇 개(0.6 — 나무 다섯에 셋). 스펙 `undergrowth_ratio=`가 덮는다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "0.0"))
+	float ForestUndergrowthRatio = 0.6f;
 
 	/** 층마다 색을 넣을 머티리얼 벡터 파라미터(엔진 기본 재질은 `Color`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
