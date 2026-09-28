@@ -44,6 +44,45 @@ namespace LBCheck
 		}
 	}
 
+	/**
+	 * 도형이 덮는 칸마다 `Fn(인덱스, 덮은 비율)` — 칸 하나를 8 × 8 점으로 나눠 센다. 큰 맵(칸 26m)에서 `ForEachCovered`처럼 "조금이라도 걸치면 한 칸"으로
+	 * 세면 0.2m 벽 하나가 26m 칸을 통째로 막아서, 집 다섯 채 마을이 한 덩어리 벽이 됐다(Borderland 거점 일곱이 "걸어서 못 간다").
+	 */
+	template <typename TFn>
+	void ForEachFraction(const FLBReport& R, const FLBShape& Shape, TFn&& Fn)
+	{
+		constexpr int32 Sub = 8;
+		const double Rad = FMath::DegreesToRadians(Shape.Yaw);
+		const double C = FMath::Cos(Rad);
+		const double S = FMath::Sin(Rad);
+		const double Hx = Shape.Size.X * 0.5;
+		const double Hy = Shape.Size.Y * 0.5;
+		const double Ex = FMath::Abs(Hx * C) + FMath::Abs(Hy * S);
+		const double Ey = FMath::Abs(Hx * S) + FMath::Abs(Hy * C);
+		const FIntPoint Min = R.ToCell(Shape.Center - FVector2D(Ex, Ey));
+		const FIntPoint Max = R.ToCell(Shape.Center + FVector2D(Ex, Ey));
+		for (int32 Y = FMath::Max(0, Min.Y); Y <= FMath::Min(R.H - 1, Max.Y); ++Y)
+		{
+			for (int32 X = FMath::Max(0, Min.X); X <= FMath::Min(R.W - 1, Max.X); ++X)
+			{
+				int32 Inside = 0;
+				for (int32 Sy = 0; Sy < Sub; ++Sy)
+				{
+					for (int32 Sx = 0; Sx < Sub; ++Sx)
+					{
+						const FVector2D P = R.Origin + FVector2D((X + (Sx + 0.5) / Sub) * R.Cell, (Y + (Sy + 0.5) / Sub) * R.Cell);
+						const FVector2D D = P - Shape.Center;
+						Inside += FMath::Abs(D.X * C + D.Y * S) <= Hx && FMath::Abs(-D.X * S + D.Y * C) <= Hy ? 1 : 0;
+					}
+				}
+				if (Inside > 0)
+				{
+					Fn(R.Index(X, Y), static_cast<float>(Inside) / (Sub * Sub));
+				}
+			}
+		}
+	}
+
 	/** 막힌 칸이면 가까운 걸을 수 있는 칸으로(최대 `MaxRing` 칸). 본진 · 거점 한가운데에 물건이 있어도 잴 수 있게. */
 	int32 NearestWalkable(const FLBReport& R, FIntPoint P, int32 MaxRing)
 	{
@@ -121,21 +160,49 @@ namespace LBCheck
 		return Dist;
 	}
 
-	/** 선 눈높이 직선이 막히기 전까지 몇 미터 가나. */
+	/**
+	 * 선 눈높이 직선이 막히기 전까지 몇 미터 가나 — 벽 · 숲(가림이 쌓여 1) · 언덕(거기 선 사람의 눈이 앞의 가장 높은 땅 뒤로 숨으면).
+	 * 언덕 너머 비탈이 다시 보여도 거기서 끝낸다 — 벽과 같은 뜻("끊기지 않고 이어진 시선")이라 저격 띠를 잴 때 섞이지 않는다.
+	 */
 	double Ray(const FLBReport& R, const FVector2D& From, const FVector2D& Dir, double MaxLen, FVector2D& OutEnd)
 	{
 		const double Step = R.Cell * 0.5;
 		double Len = 0.0;
 		OutEnd = From;
+		const bool bTerrain = R.Terrain.Num() > 0;
+		const bool bForest = R.ForestSigma.Num() > 0;
+		const FIntPoint Start = R.ToCell(From);
+		const double Eye = (bTerrain && R.InBounds(Start.X, Start.Y) ? R.Terrain[R.Index(Start.X, Start.Y)] : 0.0) + R.EyeHeight;
+		double Horizon = -UE_BIG_NUMBER;
+		double Tau = 0.0;
 		while (Len < MaxLen)
 		{
-			const FVector2D P = From + Dir * (Len + Step);
+			const double D = Len + Step;
+			const FVector2D P = From + Dir * D;
 			const FIntPoint C = R.ToCell(P);
 			if (!R.InBounds(C.X, C.Y) || R.StandBlock[R.Index(C.X, C.Y)])
 			{
 				break;
 			}
-			Len += Step;
+			const int32 I = R.Index(C.X, C.Y);
+			if (bForest)
+			{
+				Tau += R.ForestSigma[I] * Step;
+				if (Tau >= 1.0)
+				{
+					break;
+				}
+			}
+			if (bTerrain)
+			{
+				const double Ground = R.Terrain[I];
+				if ((Ground + R.EyeHeight - Eye) / D < Horizon)
+				{
+					break;
+				}
+				Horizon = FMath::Max(Horizon, (Ground - Eye) / D);
+			}
+			Len = D;
 			OutEnd = P;
 		}
 		return Len;
@@ -180,6 +247,17 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 	const double Step = Settings->StepHeight;
 	const double Eye = Settings->EyeHeight;
 	const double Crouch = Settings->CrouchEyeHeight;
+	R.EyeHeight = Eye;
+	/**
+	 * **굵은 칸**(큰 맵 — 칸이 사람 다섯 배 넘게) — 걸음은 칸의 반을 넘게 덮는 것만 막는다. 칸보다 짧은 벽(집 벽 · 담)은 문 · 모퉁이로 돌아가니
+	 * 칸을 막으면 거짓말이다. 대신 칸 셋보다 긴 벽(둑 · 울타리)은 걸치기만 해도 막는다 — 그것은 정말 돌아가야 하는 선이다.
+	 */
+	const bool bCoarse = R.Cell > Settings->AgentRadius * 5.0;
+	TArray<float> WalkCover;
+	if (bCoarse)
+	{
+		WalkCover.Init(0.f, N);
+	}
 	for (const FLBShape& Shape : Spec.Shapes)
 	{
 		if (!Shape.IsGeometry())
@@ -190,21 +268,90 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 		const bool bWalk = bGround && Shape.Top() > Step;
 		const bool bStand = Shape.Z <= Eye && Shape.Top() >= Eye;
 		const bool bCrouch = Shape.Z <= Crouch && Shape.Top() >= Crouch;
+		const bool bLongBarrier = bCoarse && FMath::Max(Shape.Size.X, Shape.Size.Y) >= R.Cell * 3.0;
 		LBCheck::ForEachCovered(R, Shape, [&](int32 I)
 		{
 			if (bGround)
 			{
 				R.Height[I] = FMath::Max(R.Height[I], static_cast<float>(Shape.Top()));
 			}
-			WalkBlock[I] |= bWalk ? 1 : 0;
+			WalkBlock[I] |= bWalk && (!bCoarse || bLongBarrier) ? 1 : 0;
 			R.StandBlock[I] |= bStand ? 1 : 0;
 			CrouchBlock[I] |= bCrouch ? 1 : 0;
 		});
+		if (bCoarse && bWalk && !bLongBarrier)
+		{
+			LBCheck::ForEachFraction(R, Shape, [&](int32 I, float Fraction) { WalkCover[I] += Fraction; });
+		}
+	}
+	for (int32 I = 0; I < WalkCover.Num(); ++I)
+	{
+		WalkBlock[I] |= WalkCover[I] >= 0.5f ? 1 : 0;
 	}
 
-	// 사람 반지름만큼 벽을 두껍게 친다 — 캡슐이 못 지나가는 틈을 길로 세면 거리가 거짓말을 한다.
+	// ---- 지형 — 칸 가운데 높이(정점 표를 겹선형으로).
+	{
+		int32 NX = 0, NY = 0;
+		const TArray<float> Heights = ALevelBuilderInstance::ComputeTerrainHeights(Spec, NX, NY);
+		if (Heights.Num() > 0)
+		{
+			R.Terrain.SetNumUninitialized(N);
+			for (int32 Y = 0; Y < R.H; ++Y)
+			{
+				for (int32 X = 0; X < R.W; ++X)
+				{
+					const FVector2D P = R.ToWorld(X, Y);
+					const double Fx = FMath::Clamp((P.X + Spec.Size.X * 0.5) / Spec.TerrainCell, 0.0, NX - 1.001);
+					const double Fy = FMath::Clamp((P.Y + Spec.Size.Y * 0.5) / Spec.TerrainCell, 0.0, NY - 1.001);
+					const int32 X0 = FMath::FloorToInt(Fx);
+					const int32 Y0 = FMath::FloorToInt(Fy);
+					const float Ax = static_cast<float>(Fx - X0);
+					const float Ay = static_cast<float>(Fy - Y0);
+					const float H = FMath::Lerp(FMath::Lerp(Heights[Y0 * NX + X0], Heights[Y0 * NX + X0 + 1], Ax),
+						FMath::Lerp(Heights[(Y0 + 1) * NX + X0], Heights[(Y0 + 1) * NX + X0 + 1], Ax), Ay);
+					R.Terrain[R.Index(X, Y)] = H / 100.f;
+				}
+			}
+		}
+	}
+
+	/**
+	 * ---- 숲 — 구역마다 헥타르당 나무 · 바닥 수 × 한 그루가 눈높이에서 가리는 폭(`ForestTreeSightWidth` × treescale · `ForestUndergrowthSightWidth`)으로
+	 * "시선 한 줄이 1m마다 가려질 확률"을 낸다. 삼림(260그루 · 빈터 20%)은 평균 23m, Borderland(150 · 30% · 1.4배)는 32m에서 시선이 끝난다 —
+	 * 스펙이 뜻한 숲 안 교전 거리(20~60m)다. 엄폐는 `CoverReach` 원 안에 나무 · 바닥이 하나라도 있을 확률.
+	 */
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (Shape.Kind != ELBShapeKind::Forest)
+		{
+			continue;
+		}
+		const FString* DensityText = Shape.Props.Find(TEXT("density"));
+		const FString* GapsText = Shape.Props.Find(TEXT("gaps"));
+		const FString* RatioText = Shape.Props.Find(TEXT("undergrowth_ratio"));
+		const FString* TreeScaleText = Shape.Props.Find(TEXT("treescale"));
+		const double Density = DensityText ? FMath::Max(1.0, FCString::Atod(**DensityText)) : Settings->ForestDensity;
+		const double Gaps = GapsText ? FMath::Clamp(FCString::Atod(**GapsText), 0.0, 0.9) : 0.2;
+		const double Ratio = RatioText ? FMath::Max(0.0, FCString::Atod(**RatioText)) : Settings->ForestUndergrowthRatio;
+		const double TreeScale = TreeScaleText ? FMath::Clamp(FCString::Atod(**TreeScaleText), 0.3, 3.0) : 1.0;
+		const double TreesPerM2 = Density * (1.0 - Gaps) / 10000.0;
+		const float Sigma = static_cast<float>(TreesPerM2 * (Settings->ForestTreeSightWidth * TreeScale + Settings->ForestUndergrowthSightWidth * Ratio));
+		const float Cover = static_cast<float>(1.0 - FMath::Exp(-TreesPerM2 * (1.0 + Ratio) * UE_DOUBLE_PI * FMath::Square(Settings->CoverReach)));
+		if (R.ForestSigma.Num() == 0)
+		{
+			R.ForestSigma.Init(0.f, N);
+			R.ForestCover.Init(0.f, N);
+		}
+		LBCheck::ForEachCovered(R, Shape, [&](int32 I)
+		{
+			R.ForestSigma[I] = FMath::Max(R.ForestSigma[I], Sigma);
+			R.ForestCover[I] = FMath::Max(R.ForestCover[I], Cover);
+		});
+	}
+
+	// 사람 반지름만큼 벽을 두껍게 친다 — 캡슐이 못 지나가는 틈을 길로 세면 거리가 거짓말을 한다. 굵은 칸은 안 친다(0.4m를 26m 칸 하나로 부풀리면 마을이 막힌다).
 	R.Walkable.Init(1, N);
-	const int32 Inflate = FMath::CeilToInt(Settings->AgentRadius / R.Cell);
+	const int32 Inflate = bCoarse ? 0 : FMath::CeilToInt(Settings->AgentRadius / R.Cell);
 	for (int32 Y = 0; Y < R.H; ++Y)
 	{
 		for (int32 X = 0; X < R.W; ++X)
@@ -287,6 +434,24 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 		R.TeamDistance.Add(LBCheck::Dijkstra(R, SourcesByTeam[Team]));
 	}
 
+	/**
+	 * **보병 구역** — 스펙에 `NavZone`이 있으면 비율(트인 곳 · 엄폐 · 저격 띠)과 가장 긴 시야선은 그 안에서만 잰다. 제병협동 맵(8km)은 들판이 트인 것이
+	 * 뜻이라(전차 · 항공기의 자리) 맵 전체로 재면 늘 "트인 곳 98%"라 경고가 소음이 된다 — 보병이 걷는 곳(마을 · 거점 · 본진)이 잴 곳이다.
+	 */
+	TArray<uint8> Zone;
+	for (const FLBShape& Shape : Spec.Shapes)
+	{
+		if (Shape.Kind == ELBShapeKind::NavZone)
+		{
+			if (Zone.Num() == 0)
+			{
+				Zone.Init(0, N);
+			}
+			LBCheck::ForEachCovered(R, Shape, [&Zone](int32 I) { Zone[I] = 1; });
+		}
+	}
+	R.bZoned = Zone.Num() > 0;
+
 	// 시야선 — 큰 맵은 두 칸에 하나만 재고 옆 칸에 나눠 준다.
 	R.Exposure.Init(0, N);
 	R.MaxSight.Init(0.f, N);
@@ -310,7 +475,7 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 				const double Len = LBCheck::Ray(R, From, FVector2D(FMath::Cos(A), FMath::Sin(A)), MaxLen, End);
 				Long += Len >= Settings->LongSight ? 1 : 0;
 				CellMax = FMath::Max(CellMax, Len);
-				if (Len > R.LongestSight)
+				if (Len > R.LongestSight && (!R.bZoned || Zone[R.Index(X, Y)]))
 				{
 					R.LongestSight = Len;
 					R.LongestFrom = From;
@@ -331,8 +496,9 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 		}
 	}
 
-	// 비율.
-	int32 Walk = 0, CoveredCount = 0, Exposed = 0, Lane = 0;
+	// 비율 — 걸을 수 있는 곳은 맵 전체, 나머지는 보병 구역(있으면) 안에서.
+	int32 Walk = 0, Counted = 0, Exposed = 0, Lane = 0;
+	double CoveredCount = 0.0;
 	R.LongLaneThreshold = Settings->WarnLongestSight;
 	for (int32 I = 0; I < N; ++I)
 	{
@@ -341,14 +507,19 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 			continue;
 		}
 		++Walk;
-		CoveredCount += R.Covered[I] ? 1 : 0;
+		if (R.bZoned && !Zone[I])
+		{
+			continue;
+		}
+		++Counted;
+		CoveredCount += R.Covered[I] ? 1.0 : (R.ForestCover.Num() > 0 ? R.ForestCover[I] : 0.0);
 		Exposed += R.Exposure[I] >= 6 ? 1 : 0;
 		Lane += R.MaxSight[I] > Settings->WarnLongestSight ? 1 : 0;
 	}
-	R.LongLanePercent = 100.0 * Lane / FMath::Max(1, Walk);
+	R.LongLanePercent = 100.0 * Lane / FMath::Max(1, Counted);
 	R.WalkablePercent = 100.0 * Walk / FMath::Max(1, N);
-	R.CoveredPercent = 100.0 * CoveredCount / FMath::Max(1, Walk);
-	R.ExposedPercent = 100.0 * Exposed / FMath::Max(1, Walk);
+	R.CoveredPercent = 100.0 * CoveredCount / FMath::Max(1, Counted);
+	R.ExposedPercent = 100.0 * Exposed / FMath::Max(1, Counted);
 
 	// 거점마다 팀별 거리 · 트인 정도.
 	for (int32 O = 0; O < R.ObjectivePos.Num(); ++O)
@@ -465,8 +636,9 @@ FString FLBReport::ToText() const
 	Out += FString::Printf(TEXT("  크기 %.0f×%.0fm · 칸 %.2fm · 걸을 수 있는 곳 %.0f%%\n"), W * Cell, H * Cell, Cell, WalkablePercent);
 	Out += FString::Printf(TEXT("  가장 긴 시야선 %.1fm  (%.1f,%.1f) → (%.1f,%.1f) · %.0fm 넘는 줄이 지나는 곳 %.0f%%\n"),
 		LongestSight, LongestFrom.X, LongestFrom.Y, LongestTo.X, LongestTo.Y, LongLaneThreshold, LongLanePercent);
-	Out += FString::Printf(TEXT("  트인 곳 %.0f%% · 엄폐 곁 %.0f%% · 팀 간 거점 거리 차이 %.1f%% · 본진끼리 보임 %s\n"),
-		ExposedPercent, CoveredPercent, TeamImbalancePercent, bBasesSeeEachOther ? TEXT("예") : TEXT("아니오"));
+	Out += FString::Printf(TEXT("  트인 곳 %.0f%% · 엄폐 곁 %.0f%% · 팀 간 거점 거리 차이 %.1f%% · 본진끼리 보임 %s%s\n"),
+		ExposedPercent, CoveredPercent, TeamImbalancePercent, bBasesSeeEachOther ? TEXT("예") : TEXT("아니오"),
+		bZoned ? TEXT("  (시야선 · 비율은 보병 구역 NavZone 안만)") : TEXT(""));
 	if (ObjectiveNames.Num() > 0)
 	{
 		Out += TEXT("  거점까지 걸어서(m):");

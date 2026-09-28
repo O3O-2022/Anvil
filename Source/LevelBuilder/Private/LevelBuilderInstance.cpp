@@ -1321,6 +1321,58 @@ namespace LBTerrain
 	}
 }
 
+TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& InSpec, int32& OutNX, int32& OutNY)
+{
+	OutNX = OutNY = 0;
+	if (!InSpec.bTerrain || InSpec.TerrainHeight <= 0.0)
+	{
+		return TArray<float>();
+	}
+	const double Cell = InSpec.TerrainCell;
+	OutNX = FMath::Max(2, FMath::CeilToInt(InSpec.Size.X / Cell) + 1);
+	OutNY = FMath::Max(2, FMath::CeilToInt(InSpec.Size.Y / Cell) + 1);
+	const FVector2D Half = InSpec.Size * 0.5;
+
+	/**
+	 * **누를 곳** — 게임 모양(본진 · 거점 · 건물 · 벽 · 엄폐 · 게임 액터 · 판) 둘레 `clear` m와 가장자리 `edge` m는 0으로 눌러 평평하게.
+	 * 소품은 빼고 셈한다(소품은 지형 위에 앉는다 — 나무가 언덕에 선다). 매끄럽게(스무드스텝) 이어져 턱이 안 생긴다.
+	 */
+	TArray<const FLBShape*> Solid;
+	for (const FLBShape& Shape : InSpec.Shapes)
+	{
+		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
+		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone)
+		{
+			Solid.Add(&Shape);
+		}
+	}
+	TArray<float> Heights;
+	Heights.SetNumUninitialized(OutNX * OutNY);
+	for (int32 Y = 0; Y < OutNY; ++Y)
+	{
+		for (int32 X = 0; X < OutNX; ++X)
+		{
+			const FVector2D P(-Half.X + X * Cell, -Half.Y + Y * Cell);
+			const FVector2D Q = LBTerrain::Fold(P, InSpec.Mirror) / FMath::Max(1.0, InSpec.TerrainScale);
+			float Height = static_cast<float>(InSpec.TerrainHeight) * LBTerrain::Fbm(static_cast<float>(Q.X), static_cast<float>(Q.Y), InSpec.TerrainSeed);
+			double Nearest = TNumericLimits<double>::Max();
+			for (const FLBShape* Shape : Solid)
+			{
+				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape));
+				if (Nearest <= 0.0)
+				{
+					break;
+				}
+			}
+			const double Edge = FMath::Min(Half.X - FMath::Abs(P.X), Half.Y - FMath::Abs(P.Y));
+			const float Clear = InSpec.TerrainClear > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Nearest / InSpec.TerrainClear)) : 1.f;
+			const float EdgeFade = InSpec.TerrainEdge > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Edge / InSpec.TerrainEdge)) : 1.f;
+			Heights[Y * OutNX + X] = Height * Clear * EdgeFade * 100.f;
+		}
+	}
+	return Heights;
+}
+
 void ALevelBuilderInstance::BuildTerrain()
 {
 	TerrainHeights.Reset();
@@ -1350,46 +1402,8 @@ void ALevelBuilderInstance::BuildTerrain()
 		TerrainMesh->RegisterComponent();
 	}
 	const double Cell = Spec.TerrainCell;
-	TerrainNX = FMath::Max(2, FMath::CeilToInt(Spec.Size.X / Cell) + 1);
-	TerrainNY = FMath::Max(2, FMath::CeilToInt(Spec.Size.Y / Cell) + 1);
 	const FVector2D Half = Spec.Size * 0.5;
-
-	/**
-	 * **누를 곳** — 게임 모양(본진 · 거점 · 건물 · 벽 · 엄폐 · 게임 액터 · 판) 둘레 `clear` m와 가장자리 `edge` m는 0으로 눌러 평평하게.
-	 * 소품은 빼고 셈한다(소품은 지형 위에 앉는다 — 나무가 언덕에 선다). 매끄럽게(스무드스텝) 이어져 턱이 안 생긴다.
-	 */
-	TArray<const FLBShape*> Solid;
-	for (const FLBShape& Shape : Spec.Shapes)
-	{
-		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
-		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone)
-		{
-			Solid.Add(&Shape);
-		}
-	}
-	TerrainHeights.SetNumUninitialized(TerrainNX * TerrainNY);
-	for (int32 Y = 0; Y < TerrainNY; ++Y)
-	{
-		for (int32 X = 0; X < TerrainNX; ++X)
-		{
-			const FVector2D P(-Half.X + X * Cell, -Half.Y + Y * Cell);
-			const FVector2D Q = LBTerrain::Fold(P, Spec.Mirror) / FMath::Max(1.0, Spec.TerrainScale);
-			float Height = static_cast<float>(Spec.TerrainHeight) * LBTerrain::Fbm(static_cast<float>(Q.X), static_cast<float>(Q.Y), Spec.TerrainSeed);
-			double Nearest = TNumericLimits<double>::Max();
-			for (const FLBShape* Shape : Solid)
-			{
-				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape));
-				if (Nearest <= 0.0)
-				{
-					break;
-				}
-			}
-			const double Edge = FMath::Min(Half.X - FMath::Abs(P.X), Half.Y - FMath::Abs(P.Y));
-			const float Clear = Spec.TerrainClear > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Nearest / Spec.TerrainClear)) : 1.f;
-			const float EdgeFade = Spec.TerrainEdge > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Edge / Spec.TerrainEdge)) : 1.f;
-			TerrainHeights[Y * TerrainNX + X] = Height * Clear * EdgeFade * 100.f;
-		}
-	}
+	TerrainHeights = ComputeTerrainHeights(Spec, TerrainNX, TerrainNY);
 
 	// ---- 조각마다 메쉬 하나(칸 40 × 40). 이웃 조각과 가장자리 정점을 같이 써서 틈이 없다. 법선은 전체 높이로 잰다(이음매에서 빛이 안 꺾인다).
 	constexpr int32 ChunkCells = 40;

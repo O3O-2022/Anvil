@@ -49,6 +49,18 @@ struct LEVELBUILDER_API FLBReport
 	TArray<uint8> StandBlock;
 	/** 칸마다 가장 긴 직선 시야(미터). */
 	TArray<float> MaxSight;
+	/** 칸 가운데의 지형 높이(미터) — 지형이 없으면 빈 배열. 시선이 언덕 너머로 못 간다. */
+	TArray<float> Terrain;
+	/**
+	 * 숲 칸의 **미터당 가림**(나무 줄기 · 덤불이 시선 한 줄을 가릴 확률) — 쌓여 1이 되면 시선이 끝난다. 숲 구역은 나무를 흩기만 하고 스스로는
+	 * 아무것도 안 막아서, 예전 검사는 8km 맵의 숲 여섯 덩어리를 빈 들판으로 보고 "시야선 10km"라고 했다.
+	 */
+	TArray<float> ForestSigma;
+	/** 숲 칸에서 `CoverReach` 안에 나무 · 덤불이 있을 확률(0~1). 엄폐 비율에 그만큼 더한다. */
+	TArray<float> ForestCover;
+	double EyeHeight = 1.6;
+	/** 스펙에 `NavZone`이 있어 비율 · 가장 긴 시야선을 그 안에서만 쟀나. */
+	bool bZoned = false;
 
 	/** 팀 번호와 팀마다 본진에서 걸은 거리(미터, 못 가면 -1). */
 	TArray<int32> Teams;

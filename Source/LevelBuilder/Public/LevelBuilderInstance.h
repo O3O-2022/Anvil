@@ -58,6 +58,12 @@ public:
 
 	/** 지형 높이(cm, 이 액터 기준) — 지형이 없거나 맵 밖이면 0. 소품 · 게임 액터를 땅에 앉힐 때. */
 	float GetTerrainHeight(const FVector2D& LocalCm) const;
+
+	/**
+	 * 지형 높이 표(cm, 정점 `OutNX × OutNY`, 칸 `Spec.TerrainCell` m, 맵 구석부터) — 액터 없이 스펙만으로. 지형이 없으면 빈 배열.
+	 * 검사(`LB.Check`)가 언덕이 가리는 시야를 같은 식으로 재려고 따로 뺐다 — 식이 둘이면 검사와 맵이 어긋난다.
+	 */
+	static TArray<float> ComputeTerrainHeights(const FLBLevelSpec& InSpec, int32& OutNX, int32& OutNY);
 	const TArray<FString>& GetErrors() const { return Errors; }
 
 private:

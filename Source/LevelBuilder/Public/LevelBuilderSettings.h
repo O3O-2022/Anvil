@@ -270,6 +270,17 @@ public:
 	UPROPERTY(Config, EditAnywhere, Category = "Dressing", meta = (ClampMin = "0.0"))
 	float ForestUndergrowthRatio = 0.6f;
 
+	/**
+	 * **검사가 보는 숲**: 나무 한 그루 · 바닥 하나가 선 눈높이(1.6m)에서 가리는 폭(미터, `treescale` 1). 기본 `ForestProps` 여덟 중 가문비 셋(맨 아래 층
+	 * 원뿔이 눈높이에서 2.8m) · 소나무 둘(2.5m) · 자작 둘(줄기 0.2m) · 활엽수 하나(0.34m)의 평균이 1.8, 바닥 여덟 중 덤불 둘(0.8m) · 바위 하나(2.2m)의
+	 * 평균이 0.5 — 고사리 · 그루터기 · 통나무는 눈 밑이다. 소품 목록을 바꾸면 이것도 다시 잰다(`Tools/Blender/cb_props.py`의 치수).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Check", meta = (ClampMin = "0.0"))
+	float ForestTreeSightWidth = 1.8f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Check", meta = (ClampMin = "0.0"))
+	float ForestUndergrowthSightWidth = 0.5f;
+
 	/** 층마다 색을 넣을 머티리얼 벡터 파라미터(엔진 기본 재질은 `Color`). */
 	UPROPERTY(Config, EditAnywhere, Category = "Blockout")
 	FName ColorParameter = TEXT("Color");
