@@ -13,6 +13,10 @@ public class ForgeEditor : ModuleRules
 			"UnrealEd",
 			// 머티리얼 그래프 잇기(`ForgeMaterialLibrary` — 파이썬에 없는 출력 핀).
 			"MaterialEditor",
+			// 메쉬 LOD(`ForgeMeshLibrary` — 헤드리스 파이썬에는 LOD 서브시스템이 없다).
+			"SkeletalMeshUtilitiesCommon",
+			"TargetPlatform",
+			"RenderCore",
 			"AssetTools",
 			"AssetRegistry",
 			"Kismet",
