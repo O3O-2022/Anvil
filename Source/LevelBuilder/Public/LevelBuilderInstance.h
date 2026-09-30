@@ -75,6 +75,8 @@ private:
 	void OnRep_SpecText();
 
 	void ApplySpecText(const FString& Text);
+	/** 이 판에서 한 번이라도 세웠나(저장 안 함) — 쿠킹한 게임은 맵에 놓인 액터의 구성 스크립트를 다시 돌리지 않아 `BeginPlay`가 세운다. */
+	bool bBuiltThisSession = false;
 	void BuildGeometry();
 	void SpawnGameplayActors();
 	/** 게임 액터 세우기의 몸통 — `bIntoLevel`이면 에디터 레벨에 저장되는 액터로(주인 없음 · 폴더 · 이름표). */

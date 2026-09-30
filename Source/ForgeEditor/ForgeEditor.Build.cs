@@ -11,6 +11,8 @@ public class ForgeEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[]
 		{
 			"UnrealEd",
+			// 머티리얼 그래프 잇기(`ForgeMaterialLibrary` — 파이썬에 없는 출력 핀).
+			"MaterialEditor",
 			"AssetTools",
 			"AssetRegistry",
 			"Kismet",

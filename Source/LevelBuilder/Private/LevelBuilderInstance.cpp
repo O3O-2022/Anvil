@@ -330,6 +330,16 @@ void ALevelBuilderInstance::BeginPlay()
 {
 	Super::BeginPlay();
 	/**
+	 * **쿠킹한 게임에서는 여기서 세운다**(서버 · 손님 모두). 벽 · 바닥 · 숲은 구성 스크립트(`OnConstruction`)에서만 세우는데, 쿠킹한 맵을 불러올 때는
+	 * 놓인 액터의 구성 스크립트가 다시 돌지 않는다 — 패키지 판에서 맵 대부분이 문 · 계단만 남고 땅 · 벽이 없었다(사용자 2026-09-30, `-CBNetTest=mapshot`
+	 * 국경지대 사진). 스펙 글자는 맵에 저장돼 있다. 에디터 판은 이미 세웠으니(`bBuiltThisSession`) 두 번 안 세운다.
+	 */
+	if (!bBuiltThisSession && !SpecText.IsEmpty())
+	{
+		ApplySpecText(SpecText);
+		UE_LOG(LogLevelBuilder, Log, TEXT("%s: 판이 시작할 때 저장된 스펙으로 세웠다(쿠킹한 맵)"), *SpecName);
+	}
+	/**
 	 * **굳힌 맵도 지금 스펙 파일로**(서버) — 인스턴스는 굳힐 때의 스펙 글자를 레벨에 저장해 둔다. 그래서 파일을 고쳐도(훈련장의
 	 * `dress=off`) 굳힌 맵은 예전 글자로 섰다. 판이 시작할 때 파일이 있고 다르면 파일이 이긴다(손님은 복제로 받는다). 패키지에는 파일이
 	 * 없으니 저장된 글자 그대로.
@@ -378,6 +388,7 @@ void ALevelBuilderInstance::OnRep_SpecText()
 
 void ALevelBuilderInstance::ApplySpecText(const FString& Text)
 {
+	bBuiltThisSession = true;
 	Errors.Reset();
 	if (Text.IsEmpty())
 	{
