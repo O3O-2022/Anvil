@@ -22,6 +22,8 @@ public class ForgeEditor : ModuleRules
 			"Kismet",
 			"KismetCompiler",
 			"BlueprintGraph",
+			// 이벤트 그래프 스펙(`ForgeBlueprintLibrary::BuildEventGraph`).
+			"Json",
 			"GraphEditor",
 			"Slate",
 			"SlateCore",
