@@ -895,6 +895,9 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		Shape.Line = LineNo;
 		bool bHasSize = false;
 		bool bBuilding = false;
+		// 부서진 벽 — 구멍(벽 가운데에서 따라 u m · 폭 · 밑 높이 · 높이) · 무너진 윗선(남는 높이의 아래 끝 0 ~ 1).
+		TArray<FVector4> WallHoles;
+		double WallBroken = 0.0;
 		LBBuilding::FParams Building;
 		if (Kind == TEXT("wall"))
 		{
@@ -1008,6 +1011,16 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				else if (Key == TEXT("radius"))
 				{
 					Shape.Radius = FMath::Max(0.1, Nums[0]);
+				}
+				else if (Shape.Kind == ELBShapeKind::Wall && Key == TEXT("hole") && Nums.Num() >= 2)
+				{
+					// hole(u, 폭[, 밑 높이, 높이]) — 밑 높이를 안 적으면 바닥부터(뚫린 틈), 높이를 안 적으면 1.4m(창 구멍 · 포탄 구멍).
+					WallHoles.Add(FVector4(Nums[0], FMath::Max(0.2, Nums[1]), Nums.Num() >= 3 ? FMath::Max(0.0, Nums[2]) : 0.0,
+						Nums.Num() >= 4 ? FMath::Max(0.2, Nums[3]) : 1.4));
+				}
+				else if (Shape.Kind == ELBShapeKind::Wall && Key == TEXT("broken"))
+				{
+					WallBroken = FMath::Clamp(Nums[0], 0.05, 0.95);
 				}
 				else if (Key == TEXT("dig"))
 				{
@@ -1129,6 +1142,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			{
 				Shape.bNoMirror = true;
 			}
+			else if (Shape.Kind == ELBShapeKind::Wall && Word == TEXT("ruin"))
+			{
+				WallBroken = 0.35;
+			}
 			else if (Shape.Kind == ELBShapeKind::CoverLow && Word == TEXT("low"))
 			{
 				Shape.Kind = ELBShapeKind::CoverLow;
@@ -1180,6 +1197,83 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				Error(TEXT("건물 크기(`size(가로,세로)`)가 없다 — 10×8m로 세운다"));
 			}
 			LBBuilding::Expand(Shape, Building, Authored, OutErrors);
+			continue;
+		}
+		/**
+		 * **무너진 벽 · 구멍 난 벽**(대기열 33 — "부서진 모양은 엄폐가 바뀌므로 검사가 알아야 한다"). 벽 하나를 **상자 여러 개로 쪼개** 펼친다 — 검사
+		 * (`LB.Check` 시야선 · 엄폐 · 공정성)도 세우기도 같은 상자 목록을 보니 따로 가르칠 것이 없다. 벽을 따라 기둥 칸으로 자르고(무너진 벽은 0.6 ~ 1.4m,
+		 * 구멍 가장자리에서도), 칸마다 [0, 윗선]에서 구멍을 빼고 남는 토막을 세운다. 윗선은 줄 번호를 씨앗으로 굴린다(다시 세워도 같은 모양 · 대칭은 그대로
+		 * 거울). 갓돌 · 기둥 장식은 안 두른다 — 무너진 위에 갓돌이 떠 있으면 거짓말이다.
+		 */
+		if (Shape.Kind == ELBShapeKind::Wall && (WallHoles.Num() > 0 || WallBroken > 0.0))
+		{
+			const double Len = Shape.Size.X, H = Shape.Size.Z;
+			FRandomStream Rng(LineNo * 7919 + 17);
+			TArray<double> Cuts = { -Len * 0.5, Len * 0.5 };
+			for (const FVector4& Hole : WallHoles)
+			{
+				Cuts.Add(FMath::Clamp(Hole.X - Hole.Y * 0.5, -Len * 0.5, Len * 0.5));
+				Cuts.Add(FMath::Clamp(Hole.X + Hole.Y * 0.5, -Len * 0.5, Len * 0.5));
+			}
+			if (WallBroken > 0.0)
+			{
+				for (double U = -Len * 0.5 + Rng.FRandRange(0.6, 1.4); U < Len * 0.5 - 0.3; U += Rng.FRandRange(0.6, 1.4))
+				{
+					Cuts.Add(U);
+				}
+			}
+			Cuts.Sort();
+			const double Cos = FMath::Cos(FMath::DegreesToRadians(Shape.Yaw)), Sin = FMath::Sin(FMath::DegreesToRadians(Shape.Yaw));
+			for (int32 C = 0; C + 1 < Cuts.Num(); ++C)
+			{
+				const double A = Cuts[C], B = Cuts[C + 1];
+				if (B - A < 0.05)
+				{
+					continue;
+				}
+				const double Mid = (A + B) * 0.5;
+				// 무너진 윗선 — 양 끝은 높게 남기는 쪽으로(끝까지 무너진 벽은 잔해지 벽이 아니다).
+				double Top = H;
+				if (WallBroken > 0.0)
+				{
+					const double EdgeBias = FMath::Abs(Mid) / FMath::Max(0.1, Len * 0.5);
+					Top = H * FMath::Lerp(Rng.FRandRange(WallBroken, 1.0), 1.0, 0.35 * EdgeBias * EdgeBias);
+				}
+				// [0, Top]에서 이 칸을 덮는 구멍을 뺀다.
+				TArray<TPair<double, double>> Solid = { { 0.0, Top } };
+				for (const FVector4& Hole : WallHoles)
+				{
+					if (Mid <= Hole.X - Hole.Y * 0.5 || Mid >= Hole.X + Hole.Y * 0.5)
+					{
+						continue;
+					}
+					TArray<TPair<double, double>> Next;
+					for (const TPair<double, double>& Seg : Solid)
+					{
+						if (Seg.Key < Hole.Z)
+						{
+							Next.Add({ Seg.Key, FMath::Min(Seg.Value, Hole.Z) });
+						}
+						if (Seg.Value > Hole.Z + Hole.W)
+						{
+							Next.Add({ FMath::Max(Seg.Key, Hole.Z + Hole.W), Seg.Value });
+						}
+					}
+					Solid = MoveTemp(Next);
+				}
+				for (const TPair<double, double>& Seg : Solid)
+				{
+					if (Seg.Value - Seg.Key < 0.08)
+					{
+						continue;
+					}
+					FLBShape Piece = Shape;
+					Piece.Center = Shape.Center + FVector2D(Cos * Mid, Sin * Mid);
+					Piece.Size = FVector(B - A, Shape.Size.Y, Seg.Value - Seg.Key);
+					Piece.Z = Shape.Z + Seg.Key;
+					Authored.Add(Piece);
+				}
+			}
 			continue;
 		}
 		Authored.Add(Shape);
