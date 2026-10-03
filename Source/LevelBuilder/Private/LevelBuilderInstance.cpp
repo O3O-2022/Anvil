@@ -1,6 +1,8 @@
 // Level Builder
 
 #include "LevelBuilderInstance.h"
+
+#include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 
 #include "ProceduralMeshComponent.h"
@@ -424,6 +426,19 @@ void ALevelBuilderInstance::ConfigureLayer(UInstancedStaticMeshComponent* Compon
 	{
 		Component->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 		Component->SetCanEverAffectNavigation(false);
+	}
+	// 물리 재질은 보이지 않는 층에도 — 꾸미기가 덮은 엄폐 상자가 실제로 총알을 받는다(그 이름표의 표면, 없으면 층 기본 이름표의 것)
+	{
+		const FName PhysName = MaterialName == TEXT("__Hidden") && Settings->LayerMaterials.IsValidIndex(Layer) ? Settings->LayerMaterials[Layer] : MaterialName;
+		UPhysicalMaterial* Phys = Settings->FindPhysicalMaterial(PhysName);
+		if (!Phys && Settings->LayerMaterials.IsValidIndex(Layer))
+		{
+			Phys = Settings->FindPhysicalMaterial(Settings->LayerMaterials[Layer]);
+		}
+		if (Phys)
+		{
+			Component->SetPhysMaterialOverride(Phys);
+		}
 	}
 	const bool bHiddenLayer = MaterialName == TEXT("__Hidden");
 	Component->SetVisibility(!bHiddenLayer);
@@ -1546,6 +1561,10 @@ void ALevelBuilderInstance::BuildTerrain()
 			if (TerrainMaterial)
 			{
 				Chunk->SetMaterial(0, TerrainMaterial);
+				if (UPhysicalMaterial* Phys = GetDefault<ULevelBuilderSettings>()->FindPhysicalMaterial(MaterialName))
+				{
+					Chunk->SetPhysMaterialOverride(Phys);
+				}
 			}
 			// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
 			Chunk->UpdateBounds();

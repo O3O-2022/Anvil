@@ -2,6 +2,8 @@
 
 #include "LevelBuilderSettings.h"
 
+#include "PhysicalMaterials/PhysicalMaterial.h"
+
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
 
@@ -15,6 +17,18 @@ ULevelBuilderSettings::ULevelBuilderSettings()
 const FLBKindMapping* ULevelBuilderSettings::FindKind(FName Kind) const
 {
 	return Kinds.FindByPredicate([Kind](const FLBKindMapping& Mapping) { return Mapping.Kind == Kind; });
+}
+
+UPhysicalMaterial* ULevelBuilderSettings::FindPhysicalMaterial(FName Name) const
+{
+	for (const FLBMaterialAlias& Alias : Materials)
+	{
+		if (!Name.IsNone() && Alias.Name == Name)
+		{
+			return Alias.PhysicalMaterial.LoadSynchronous();
+		}
+	}
+	return nullptr;
 }
 
 UMaterialInterface* ULevelBuilderSettings::FindMaterial(FName Name) const

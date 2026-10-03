@@ -67,6 +67,13 @@ struct LEVELBUILDER_API FLBMaterialAlias
 
 	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
 	TSoftObjectPtr<UMaterialInterface> Material;
+
+	/**
+	 * **맞았을 때 무엇이 튀나** — 물리 재질(표면 종류). 게임은 맞은 면의 물리 재질로 탄착 효과(쇳조각 · 유리 · 흙 · 나무 가루)를 고른다 — 이것을 안 넣으면
+	 * 세운 벽 · 바닥이 다 기본 표면이라 무엇을 쏴도 같은 먼지만 났다(사용자 2026-10-03 "레벨 디자인 · 비히클에 피직스 머티리얼도 적용해야 효과가 나온다").
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	TSoftObjectPtr<class UPhysicalMaterial> PhysicalMaterial;
 };
 
 /** 스펙에서 부르는 소품 이름(`Prop Sandbags` · 꾸미기 규칙) → 메쉬. 메쉬의 원점은 **바닥 가운데**여야 땅에 바로 선다. */
@@ -206,6 +213,8 @@ public:
 
 	/** 이름표에서 찾는다. 없으면 nullptr. */
 	UMaterialInterface* FindMaterial(FName Name) const;
+	/** 이름표의 물리 재질. 없으면 nullptr(엔진 기본 표면). */
+	class UPhysicalMaterial* FindPhysicalMaterial(FName Name) const;
 
 	// ---------------------------------------------------------------- 소품 · 꾸미기
 
