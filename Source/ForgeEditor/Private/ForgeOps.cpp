@@ -418,6 +418,8 @@ namespace
 		{ TEXT("BP.AddVar"), TEXT("<블루프린트> <이름> <bool|int|float|string|name|text|vector|rotator|transform|color|object:클래스|class:클래스> [기본값]") },
 		{ TEXT("BP.Graphs"), TEXT("<블루프린트> — 그래프 목록") },
 		{ TEXT("BP.Nodes"), TEXT("<블루프린트> [그래프] [거르기] — 노드 · 핀 · 기본값 · 연결") },
+		{ TEXT("BP.NodeSet"), TEXT("<블루프린트> <노드> <속성.경로> <값> — 노드 속성 쓰기(애님 노드의 공간 · 모드)") },
+		{ TEXT("BP.NodeProps"), TEXT("<블루프린트> <노드> [거르기] — 핀이 아닌 노드 속성(애님 노드의 공간 · 모드)") },
 		{ TEXT("BP.Pin"), TEXT("<블루프린트> <노드> <핀> <값> — 핀 기본값(노드 = #번호 또는 GUID 앞 8자)") },
 		{ TEXT("BP.AddCall"), TEXT("<블루프린트> <그래프> <클래스.함수|함수> [x y] — 함수 호출 노드") },
 		{ TEXT("BP.AddEvent"), TEXT("<블루프린트> <이름> — 커스텀 이벤트 노드(이벤트 그래프)") },
@@ -1031,7 +1033,7 @@ namespace ForgeOps
 			Say(FString::Printf(TEXT("블루프린트: %s (부모 %s)"), *Blueprint->GetPathName(), *Parent->GetName()));
 		}
 		else if (Command == TEXT("BP.Defaults") || Command == TEXT("BP.Set") || Command == TEXT("BP.Vars") || Command == TEXT("BP.AddVar")
-			|| Command == TEXT("BP.Graphs") || Command == TEXT("BP.Nodes") || Command == TEXT("BP.Pin") || Command == TEXT("BP.AddCall")
+			|| Command == TEXT("BP.Graphs") || Command == TEXT("BP.Nodes") || Command == TEXT("BP.NodeProps") || Command == TEXT("BP.NodeSet") || Command == TEXT("BP.Pin") || Command == TEXT("BP.AddCall")
 			|| Command == TEXT("BP.AddEvent") || Command == TEXT("BP.Link") || Command == TEXT("BP.Unlink") || Command == TEXT("BP.DeleteNode")
 			|| Command == TEXT("BP.Compile") || Command == TEXT("BP.Save") || Command == TEXT("BP.Open"))
 		{
@@ -1172,6 +1174,98 @@ namespace ForgeOps
 					}
 				}
 				Say(FString::Printf(TEXT("(노드 %d개 중 %d개)"), Index, Shown));
+			}
+			else if (Command == TEXT("BP.NodeProps"))
+			{
+				// 노드의 속성(핀이 아닌 것) — 애님 노드의 공간 · 모드(Transform (Modify) Bone의 RotationSpace 등)는 핀이 아니라
+				// 노드 구조체 안에 있어 BP.Nodes로는 안 보였다. 구조체는 한 칸씩 펼친다
+				if (!Need(2))
+				{
+					return;
+				}
+				UEdGraphNode* Node = FindNode(Blueprint, Args[1]);
+				if (!Node)
+				{
+					Warn(FString::Printf(TEXT("노드(%s)가 없다"), *Args[1]));
+					return;
+				}
+				const FString Filter = Args.Num() > 2 ? JoinFrom(Args, 2) : FString();
+				TFunction<void(const UStruct*, const void*, const FString&, int32)> Dump;
+				Dump = [&](const UStruct* Type, const void* Data, const FString& Prefix, int32 Depth)
+				{
+					for (TFieldIterator<FProperty> It(Type); It; ++It)
+					{
+						const FProperty* Prop = *It;
+						const void* Value = Prop->ContainerPtrToValuePtr<void>(Data);
+						const FString Name = Prefix + Prop->GetName();
+						const FStructProperty* AsStruct = CastField<FStructProperty>(Prop);
+						if (AsStruct && Depth < 2 && AsStruct->Struct->GetName().StartsWith(TEXT("AnimNode")))
+						{
+							Dump(AsStruct->Struct, Value, Name + TEXT("."), Depth + 1);
+							continue;
+						}
+						if (!Filter.IsEmpty() && !Name.Contains(Filter))
+						{
+							continue;
+						}
+						FString Text;
+						Prop->ExportTextItem_Direct(Text, Value, nullptr, nullptr, PPF_None);
+						Say(FString::Printf(TEXT("  %s = %s"), *Name, *Clip(Text, 160)));
+					}
+				};
+				Dump(Node->GetClass(), Node, FString(), 0);
+			}
+			else if (Command == TEXT("BP.NodeSet"))
+			{
+				// 노드 속성 쓰기 — `BP.NodeSet <bp> <노드> Node.TranslationSpace BCS_ComponentSpace`. 점으로 구조체를 건넌다
+				if (!Need(4))
+				{
+					return;
+				}
+				UEdGraphNode* Node = FindNode(Blueprint, Args[1]);
+				if (!Node)
+				{
+					Warn(FString::Printf(TEXT("노드(%s)가 없다"), *Args[1]));
+					return;
+				}
+				TArray<FString> Path;
+				Args[2].ParseIntoArray(Path, TEXT("."));
+				const UStruct* Type = Node->GetClass();
+				void* Data = Node;
+				FProperty* Prop = nullptr;
+				for (int32 i = 0; i < Path.Num(); ++i)
+				{
+					Prop = Type ? Type->FindPropertyByName(FName(*Path[i])) : nullptr;
+					if (!Prop)
+					{
+						break;
+					}
+					Data = Prop->ContainerPtrToValuePtr<void>(Data);
+					if (i + 1 < Path.Num())
+					{
+						const FStructProperty* AsStruct = CastField<FStructProperty>(Prop);
+						Type = AsStruct ? AsStruct->Struct : nullptr;
+					}
+				}
+				if (!Prop)
+				{
+					Warn(FString::Printf(TEXT("속성이 없다: %s — Forge.BP.NodeProps 로 볼 것"), *Args[2]));
+					return;
+				}
+				const FScopedTransaction Transaction(FText::FromString(TEXT("Forge BP.NodeSet")));
+				Node->Modify();
+				const FString Value = JoinFrom(Args, 3);
+				if (!Prop->ImportText_Direct(*Value, Data, Node, PPF_None))
+				{
+					Warn(FString::Printf(TEXT("값을 못 읽었다: %s"), *Value));
+					return;
+				}
+				FPropertyChangedEvent Changed(Prop);
+				Node->PostEditChangeProperty(Changed);
+				TouchBlueprint(Blueprint, true);
+				FString Text;
+				Prop->ExportTextItem_Direct(Text, Data, nullptr, nullptr, PPF_None);
+				Say(FString::Printf(TEXT("%s %s:%s = %s"), *Blueprint->GetName(), *Args[1], *Args[2], *Text));
 			}
 			else if (Command == TEXT("BP.Pin"))
 			{
