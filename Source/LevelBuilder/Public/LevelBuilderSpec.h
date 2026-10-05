@@ -64,6 +64,12 @@ enum class ELBShapeKind : uint8
 	 * 안 세운다. 수 km 맵에서 전체에 깔면 판 중 생성이 몇 분 · 메모리 수백 MB라(1km 골짜기의 수십 배) 마을 · 거점 · 길에만 깐다. 아무것도 막지 않는다.
 	 */
 	NavZone,
+	/**
+	 * **비워 둘 칸**(건물이 펼칠 때 저절로 — 스펙에는 안 적는다) — 문 앞뒤(`ActorKind` = `Door`) · 계단 복도(`Stair`, 맨 아래부터 맨 위 층까지).
+	 * 아무것도 세우지 않고 막지도 않는다. 벽 밑 잡동사니 · 빈 땅 흩기가 여기를 피하고(계단 위 드럼통에 막혀 못 올라갔다), `LB.Check`가 여기에 걸린
+	 * 소품 · 벽을 "문 앞 막힘" · "계단 막힘"으로 알린다. `Line`이 그 건물의 줄이라 건물 제 조각과 남의 것을 가른다.
+	 */
+	Clear,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -104,7 +110,7 @@ struct LEVELBUILDER_API FLBShape
 	bool IsGeometry() const
 	{
 		return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim && Kind != ELBShapeKind::Forest
-			&& Kind != ELBShapeKind::NavZone;
+			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear;
 	}
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }

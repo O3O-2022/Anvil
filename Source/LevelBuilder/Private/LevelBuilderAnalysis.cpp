@@ -624,6 +624,95 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 	{
 		R.Warnings.Add(TEXT("본진끼리 서로 보인다 — 나오자마자 맞는다(스폰 킬). 사이에 높은 엄폐나 벽"));
 	}
+
+	/**
+	 * **문 앞 막힘 · 계단 막힘**(203 — "문을 열면 벽이 있다 · 계단 위에 드럼통이 있어 못 올라간다"). 건물이 펼칠 때 비워 둔 칸(`Clear`)에 걸린 것:
+	 * 문 앞뒤는 걸음 높이를 막는 모양(제 건물의 칸막이 · 계단도 — 문을 열면 벽이다) · 부딪히는 소품, 계단 복도는 남의 모양 · 부딪히는 소품(제 건물의
+	 * 계단 · 바닥판은 계단 그 자체라 뺀다). 소품은 가운데 점으로 본다 — 크기는 메쉬라 스펙이 모른다. 판에서 저절로 놓는 잡동사니는 이 칸을 피한다.
+	 */
+	{
+		TArray<FString> DoorHits;
+		TArray<FString> StairHits;
+		for (const FLBShape& Keep : Spec.Shapes)
+		{
+			if (Keep.Kind != ELBShapeKind::Clear)
+			{
+				continue;
+			}
+			const bool bStair = Keep.ActorKind == TEXT("Stair");
+			// 문은 문틀(양옆 벽 조각)에 안 닿게 폭을 조금 줄여 본다
+			const double Shrink = bStair ? 0.0 : 0.1;
+			const double Hx = Keep.Size.X * 0.5 - Shrink;
+			const double Hy = Keep.Size.Y * 0.5 - Shrink;
+			const double ZoneReach = FMath::Sqrt(Hx * Hx + Hy * Hy);
+			auto InBox = [](const FLBShape& Box, const FVector2D& Point, double HalfX, double HalfY)
+			{
+				const FVector2D L = (Point - Box.Center).GetRotated(-Box.Yaw);
+				return FMath::Abs(L.X) <= HalfX && FMath::Abs(L.Y) <= HalfY;
+			};
+			for (const FLBShape& Other : Spec.Shapes)
+			{
+				const bool bOwn = Other.Line == Keep.Line && Other.bMirrored == Keep.bMirrored;
+				FString What;
+				if (Other.Kind == ELBShapeKind::Prop)
+				{
+					const FLBPropMapping* Mapping = Settings->FindProp(Other.ActorKind);
+					if ((Mapping && !Mapping->bCollision) || Other.Z < Keep.Z - 0.1 || Other.Z > Keep.Top() || !InBox(Keep, Other.Center, Hx, Hy))
+					{
+						continue;
+					}
+					What = FString::Printf(TEXT("소품 %s"), *Other.ActorKind.ToString());
+				}
+				else if (Other.IsGeometry() && !(bStair && bOwn))
+				{
+					// 걸음 높이를 막는 것만 — 바닥판 · 문 위 인방 · 윗층 바닥은 아니다. 계단 복도는 층 전부를 본다
+					const double Over = bStair ? Keep.Size.Z : 2.0;
+					if (Other.Z - Keep.Z >= Over || Other.Top() - Keep.Z <= Step)
+					{
+						continue;
+					}
+					const double OtherReach = FVector2D(Other.Size.X, Other.Size.Y).Size() * 0.5;
+					if (FVector2D::Distance(Other.Center, Keep.Center) > ZoneReach + OtherReach)
+					{
+						continue;
+					}
+					bool bHit = false;
+					for (double U = -Hx; U <= Hx + KINDA_SMALL_NUMBER && !bHit; U += 0.25)
+					{
+						for (double V = -Hy; V <= Hy + KINDA_SMALL_NUMBER && !bHit; V += 0.25)
+						{
+							const FVector2D Point = Keep.Center + FVector2D(U, V).GetRotated(Keep.Yaw);
+							bHit = InBox(Other, Point, Other.Size.X * 0.5, Other.Size.Y * 0.5);
+						}
+					}
+					if (!bHit)
+					{
+						continue;
+					}
+					What = bOwn ? FString(TEXT("제 건물의 벽 · 계단")) : FString::Printf(TEXT("%d째 줄의 모양"), Other.Line);
+				}
+				else
+				{
+					continue;
+				}
+				TArray<FString>& Hits = bStair ? StairHits : DoorHits;
+				Hits.Add(FString::Printf(TEXT("%d째 줄 건물 (%.1f,%.1f) 높이 %.1fm — %s"), Keep.Line, Keep.Center.X, Keep.Center.Y, Keep.Z, *What));
+			}
+		}
+		auto Summarize = [](const TArray<FString>& Hits)
+		{
+			TArray<FString> Shown(Hits.GetData(), FMath::Min(Hits.Num(), 6));
+			return FString::Join(Shown, TEXT(" · ")) + (Hits.Num() > 6 ? FString::Printf(TEXT(" · 그 밖 %d곳"), Hits.Num() - 6) : FString());
+		};
+		if (DoorHits.Num() > 0)
+		{
+			R.Warnings.Add(FString::Printf(TEXT("문 앞 막힘 %d곳 — 문 앞뒤 1.2m에 걸음을 막는 것: %s"), DoorHits.Num(), *Summarize(DoorHits)));
+		}
+		if (StairHits.Num() > 0)
+		{
+			R.Warnings.Add(FString::Printf(TEXT("계단 막힘 %d곳 — 계단 복도에 놓인 것: %s"), StairHits.Num(), *Summarize(StairHits)));
+		}
+	}
 	return R;
 }
 

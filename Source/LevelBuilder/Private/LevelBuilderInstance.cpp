@@ -935,6 +935,14 @@ void ALevelBuilderInstance::BuildProps()
 				O.ZMin = Shape.Z;
 				O.ZMax = Shape.Z + 1.5;
 			}
+			else if (Shape.Kind == ELBShapeKind::Clear)
+			{
+				// 건물이 비워 둔 칸(문 앞뒤 · 계단 복도) — 계단 위 · 층계참에 드럼통이 서서 못 올라갔다(203). 높이 칸이 층 전부라 윗층 벽 밑 잡동사니도 걸린다
+				O.HalfSize = FVector2D(Shape.Size.X, Shape.Size.Y) * 0.5;
+				O.Yaw = Shape.Yaw;
+				O.ZMin = Shape.Z;
+				O.ZMax = Shape.Top();
+			}
 			else
 			{
 				continue;
@@ -1065,6 +1073,22 @@ void ALevelBuilderInstance::BuildProps()
 					const double SideSign = Random.FRand() < 0.5 ? 1.0 : -1.0;
 					const double Radius = FMath::Max(B.X, B.Y) * 0.5;
 					const FVector2D P = Shape.Center + Dir * T + Normal * SideSign * (Thick * 0.5 + FMath::Min(B.X, B.Y) * 0.5 + 0.12);
+					/**
+					 * 윗층 벽(땅에 안 선 벽)은 **밑에 바닥이 있는 쪽에만** — 바깥쪽은 허공이고(그 높이에 떠서 섰다), 안쪽도 계단 구멍 위는 바닥이 없다(203).
+					 * 바닥 = 윗면이 이 벽 밑동 높이인 판 · 덩어리.
+					 */
+					if (Shape.Z > 0.05 && !Spec.Shapes.ContainsByPredicate([&P, &Shape](const FLBShape& Under)
+						{
+							if (!Under.IsGeometry() || FMath::Abs(Under.Top() - Shape.Z) > 0.1)
+							{
+								return false;
+							}
+							const FVector2D L = (P - Under.Center).GetRotated(-Under.Yaw);
+							return FMath::Abs(L.X) <= Under.Size.X * 0.5 && FMath::Abs(L.Y) <= Under.Size.Y * 0.5;
+						}))
+					{
+						continue;
+					}
 					if (LBDress::Blocked(Obstacles, P, Radius * 0.9, Shape.Z, Index)
 						|| FMath::Abs(P.X) > HalfX - 1.0 || FMath::Abs(P.Y) > HalfY - 1.0
 						|| (bMirrorToo && !Mode.IsEmpty() && LBDress::OnAxis(P, Mode, Radius + 0.5)))
@@ -1409,7 +1433,8 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 	for (const FLBShape& Shape : InSpec.Shapes)
 	{
 		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
-		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone)
+		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone
+			&& Shape.Kind != ELBShapeKind::Clear)
 		{
 			Solid.Add(&Shape);
 		}

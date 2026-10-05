@@ -165,7 +165,7 @@ namespace LBBuilding
 	 * 계단은 **꺾어 오른다**(짝수 층은 동쪽으로, 홀수 층은 서쪽으로, 두 줄) — 같은 자리에 곧게 쌓으면 윗층 계단이 아랫층 계단
 	 * 머리 위를 막아 올라오다 부딪혔다. 건물 북쪽 벽을 따라 두 줄 계단이 있고, 남쪽은 방이다.
 	 */
-	void Expand(const FLBShape& Root, const FParams& P, TArray<FLBShape>& Out, TArray<FString>& Warnings)
+	void Expand(const FLBShape& Root, const FParams& P, TArray<FLBShape>& Out, TArray<FString>& Warnings, const TArray<FLBShape>& Around)
 	{
 		const double W = Root.Size.X;
 		const double D = Root.Size.Y;
@@ -249,6 +249,168 @@ namespace LBBuilding
 		const double LaneA = InnerD * 0.5 - LaneWidth * 0.5;             // 북쪽 벽에 붙은 줄
 		const double LaneB = LaneA - LaneWidth;                           // 그 남쪽 줄
 		const double HallSouth = LaneB - LaneWidth * 0.5;                 // 계단 복도의 남쪽 끝
+		// 방(계단 복도 남쪽) — 넓으면 동서 둘로 나눈다(칸막이 · 가구가 같은 값을 쓴다)
+		const double RoomSouth = -InnerD * 0.5;
+		const double RoomNorth = bStairs ? HallSouth - Wall : InnerD * 0.5;
+		const double RoomCenterY = (RoomSouth + RoomNorth) * 0.5;
+		const bool bRoomSplit = bStairs && InnerW >= 12.0 && RoomNorth - RoomSouth >= 4.0;
+		// 첫 층에 계단 한 줄(A줄, X0 ~ X1)이 서나 — 1층짜리 건물도 옥상 계단이면 선다
+		const bool bGroundFlight = bStairs && (Floors > 1 || bRoofStairs);
+
+		/**
+		 * **비워 둘 칸**(`ELBShapeKind::Clear`, 203) — 문 앞뒤 · 계단 복도. 벽 밑 잡동사니(드럼통)가 계단 위에 서서 못 올라갔고, `LB.Check`가 여기를
+		 * 막은 것을 알린다. 아무것도 세우지 않는다.
+		 */
+		auto EmitClear = [&](FName What, double X, double Y, double SX, double SY, double Z, double SZ)
+		{
+			FLBShape Zone = Root;
+			Zone.Kind = ELBShapeKind::Clear;
+			Zone.ActorKind = What;
+			Zone.Name.Reset();
+			Zone.Props.Reset();
+			Zone.Material = NAME_None;
+			Zone.Dig = 0.0;
+			const FVector World = Rot.RotateVector(FVector(X, Y, 0.0));
+			Zone.Center = Root.Center + FVector2D(World.X, World.Y);
+			Zone.Size = FVector(SX, SY, SZ);
+			Zone.Z = Root.Z + Z;
+			Zone.Yaw = Root.Yaw;
+			Zone.bHasYaw = true;
+			Out.Add(Zone);
+		};
+
+		/**
+		 * **복도 → 방 문 자리(층마다, 건물 기준 X)**. 1층은 −¼ · +¼. 2층부터는 복도 남쪽 줄(B줄)의 X0 ~ X1이 그 층 계단(홀수 층)이거나 아랫층 계단이
+		 * 올라오는 바닥 구멍(짝수 층)이라, 거기 난 문은 열면 계단 옆구리 · 구멍이었다(203 "문을 열면 벽이 있다"). 걸리는 문은 동쪽 층계참 가운데로
+		 * 옮기고, 거기 이미 문이 있으면 뺀다 — 서쪽 방은 방 사이 문으로 들어간다.
+		 */
+		auto HallDoors = [&](int32 Floor)
+		{
+			TArray<double> Doors;
+			for (const double Wanted : { -InnerW * 0.25, InnerW * 0.25 })
+			{
+				const bool bHitsStairs = Floor > 0 && Wanted + 0.8 > X0 && Wanted - 0.8 < X1;
+				const double At = bHitsStairs ? (X1 + InnerW * 0.5) * 0.5 : Wanted;
+				if (!Doors.ContainsByPredicate([At](double Kept) { return FMath::Abs(Kept - At) < 1.6; }))
+				{
+					Doors.Add(At);
+				}
+			}
+			Doors.Sort();
+			return Doors;
+		};
+
+		/**
+		 * **바깥 문 자리**(1층, 남 · 북 · 서 · 동 — 그 벽을 따라 건물 가운데에서 몇 m). 예전엔 늘 벽 가운데라, 넓은 집의 남쪽 문을 열면 방을 나누는
+		 * 칸막이가 문 한가운데를 막았고(칸막이가 X = 0), 북쪽 문은 계단 첫 줄로 열렸다. 문 안쪽 1.3m · 바깥 1.3m에 걸리는 것이 없는 가장 가까운 자리로
+		 * 옮긴다 — 안은 칸막이 · 계단, 밖은 다른 벽 · 덩어리 · 엄폐 · 건물 · 울타리(`Around` — 걸을 높이를 막는 것만). 어디에도 못 내면 뺀다.
+		 */
+		struct FExteriorDoor
+		{
+			bool bOn = false;
+			double At = 0.0;
+		};
+		FExteriorDoor ExteriorDoors[4];
+		{
+			TArray<FBox2D> Inside;
+			if (bGroundFlight)
+			{
+				// 첫 단(25cm)은 밟고 넘는다
+				Inside.Add(FBox2D(FVector2D(X0 + StepRun, LaneA - LaneWidth * 0.5), FVector2D(X1, LaneA + LaneWidth * 0.5)));
+			}
+			if (bStairs)
+			{
+				double From = -InnerW * 0.5;
+				for (const double At : HallDoors(0))
+				{
+					Inside.Add(FBox2D(FVector2D(From, HallSouth - Wall), FVector2D(At - 0.6, HallSouth)));
+					From = At + 0.6;
+				}
+				Inside.Add(FBox2D(FVector2D(From, HallSouth - Wall), FVector2D(InnerW * 0.5, HallSouth)));
+			}
+			if (bRoomSplit)
+			{
+				Inside.Add(FBox2D(FVector2D(-Wall * 0.5, RoomSouth), FVector2D(Wall * 0.5, RoomCenterY - 0.6)));
+				Inside.Add(FBox2D(FVector2D(-Wall * 0.5, RoomCenterY + 0.6), FVector2D(Wall * 0.5, RoomNorth)));
+			}
+			auto OutsideBlocked = [&](const FVector2D& Local)
+			{
+				const FVector World = Rot.RotateVector(FVector(Local.X, Local.Y, 0.0));
+				const FVector2D Point = Root.Center + FVector2D(World.X, World.Y);
+				for (const FLBShape& Other : Around)
+				{
+					if (Other.Z - Root.Z >= 2.0 || Other.Top() - Root.Z <= 0.45)
+					{
+						continue;
+					}
+					const FVector2D L = (Point - Other.Center).GetRotated(-Other.Yaw);
+					if (FMath::Abs(L.X) <= Other.Size.X * 0.5 && FMath::Abs(L.Y) <= Other.Size.Y * 0.5)
+					{
+						return true;
+					}
+				}
+				return false;
+			};
+			const TCHAR Names[4] = { TEXT('s'), TEXT('n'), TEXT('w'), TEXT('e') };
+			const TCHAR* SideWords[4] = { TEXT("남"), TEXT("북"), TEXT("서"), TEXT("동") };
+			int32 Dropped = 0;
+			int32 Wanted = 0;
+			for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
+			{
+				if (!P.Doors.Contains(FString::Chr(Names[SideIndex])))
+				{
+					continue;
+				}
+				++Wanted;
+				const bool bAlongX = SideIndex < 2;
+				const FVector2D Inward = SideIndex == 0 ? FVector2D(0.0, 1.0) : SideIndex == 1 ? FVector2D(0.0, -1.0) : SideIndex == 2 ? FVector2D(1.0, 0.0) : FVector2D(-1.0, 0.0);
+				const FVector2D Along = bAlongX ? FVector2D(1.0, 0.0) : FVector2D(0.0, 1.0);
+				const double Face = bAlongX ? InnerD * 0.5 : InnerW * 0.5;
+				const double Reach = (bAlongX ? InnerW : InnerD) * 0.5 - 0.9;
+				for (int32 Try = 0; Try * 0.25 <= Reach + KINDA_SMALL_NUMBER; ++Try)
+				{
+					bool bFound = false;
+					for (const double Sign : { 1.0, -1.0 })
+					{
+						if (Try == 0 && Sign < 0.0)
+						{
+							continue;
+						}
+						const double At = Sign * Try * 0.25;
+						const FVector2D InnerFace = Along * At - Inward * Face;
+						bool bBlocked = false;
+						for (const double Depth : { 0.3, 0.8, 1.3 })
+						{
+							for (const double Lateral : { -0.9, -0.45, 0.0, 0.45, 0.9 })
+							{
+								const FVector2D In = InnerFace + Inward * Depth + Along * Lateral;
+								const FVector2D OutPoint = InnerFace - Inward * (Wall + Depth) + Along * Lateral * 0.75;
+								bBlocked = bBlocked || Inside.ContainsByPredicate([&In](const FBox2D& Box) { return Box.IsInside(In); }) || OutsideBlocked(OutPoint);
+							}
+						}
+						if (!bBlocked)
+						{
+							ExteriorDoors[SideIndex] = { true, At };
+							bFound = true;
+							break;
+						}
+					}
+					if (bFound)
+					{
+						break;
+					}
+				}
+				if (!ExteriorDoors[SideIndex].bOn)
+				{
+					++Dropped;
+					Warnings.Add(FString::Printf(TEXT("%d째 줄: %s쪽 문을 벽 어디에 내도 안이나 밖이 막혀서(칸막이 · 계단 · 바로 앞 벽 · 건물) 뺐다"), Root.Line, SideWords[SideIndex]));
+				}
+			}
+			if (Wanted > 0 && Dropped == Wanted)
+			{
+				Warnings.Add(FString::Printf(TEXT("%d째 줄: 건물에 들어갈 바깥 문이 하나도 없다 — door=를 다른 쪽으로"), Root.Line));
+			}
+		}
 
 		/**
 		 * **1층 바닥판**(5cm) — 없으면 1층 방바닥이 땅(풀밭 · 흙)이라 집 안이 들판처럼 보였다(2026-09-28 `tour` 방 사진). 5cm라 걸음 · 계단 첫 단을
@@ -274,16 +436,21 @@ namespace LBBuilding
 				{ TEXT('w'), false, -W * 0.5 + Wall * 0.5, InnerD },
 				{ TEXT('e'), false, W * 0.5 - Wall * 0.5, InnerD },
 			};
-			for (const FSide& Side : Sides)
+			for (int32 SideIndex = 0; SideIndex < 4; ++SideIndex)
 			{
+				const FSide& Side = Sides[SideIndex];
 				TArray<FOpening> Openings;
-				const bool bDoor = Floor == 0 && P.Doors.Contains(FString::Chr(Side.Name));
+				const bool bDoor = Floor == 0 && ExteriorDoors[SideIndex].bOn;
+				const double DoorAt = ExteriorDoors[SideIndex].At;
 				if (bDoor)
 				{
-					Openings.Add({ 0.0, 1.4, 0.0, 2.3 });
+					Openings.Add({ DoorAt, 1.4, 0.0, 2.3 });
 					// 바깥을 본다(남 -90 · 북 90 · 서 180 · 동 0).
 					const double Face = Side.Name == TEXT('s') ? -90.0 : Side.Name == TEXT('n') ? 90.0 : Side.Name == TEXT('w') ? 180.0 : 0.0;
-					EmitDoor(Side.bAlongX ? 0.0 : Side.Fixed, Side.bAlongX ? Side.Fixed : 0.0, Z0, Face, DoorFor(Side.Name), 1.4);
+					EmitDoor(Side.bAlongX ? DoorAt : Side.Fixed, Side.bAlongX ? Side.Fixed : DoorAt, Z0, Face, DoorFor(Side.Name), 1.4);
+					// 문 앞뒤 1.2m — 벽 두께를 사이에 두고
+					EmitClear(TEXT("Door"), Side.bAlongX ? DoorAt : Side.Fixed, Side.bAlongX ? Side.Fixed : DoorAt,
+						Side.bAlongX ? 1.4 : Wall + 2.4, Side.bAlongX ? Wall + 2.4 : 1.4, Z0, 2.3);
 				}
 				// 북벽 1층 이상은 계단이 붙어 있어 창을 내지 않는다(계단 위에서 밖이 훤히 보이면 계단이 저격 자리가 된다).
 				if (P.bWindows && !(Side.Name == TEXT('n') && bStairs))
@@ -292,7 +459,7 @@ namespace LBBuilding
 					for (int32 i = 0; i < Count; ++i)
 					{
 						const double At = -Side.Length * 0.5 + (i + 1) * Side.Length / (Count + 1);
-						if (!bDoor || FMath::Abs(At) > 1.6)
+						if (!bDoor || FMath::Abs(At - DoorAt) > 1.6)
 						{
 							Openings.Add({ At, 1.2, 1.0, 2.1 });
 						}
@@ -365,23 +532,27 @@ namespace LBBuilding
 			if (bStairs)
 			{
 				const double Y = HallSouth - Wall * 0.5;
-				const double DoorA = -InnerW * 0.25;
-				const double DoorB = InnerW * 0.25;
 				auto Partition = [&](double From, double To) { Emit(ELBShapeKind::Wall, (From + To) * 0.5, Y, To - From, Wall, Z0, H, P.WallMaterial); };
 				auto Lintel = [&](double At) { Emit(ELBShapeKind::Wall, At, Y, 1.2, Wall, Z0 + 2.3, H - 2.3, P.WallMaterial); };
-				Partition(-InnerW * 0.5, DoorA - 0.6);
-				Lintel(DoorA);
-				Partition(DoorA + 0.6, DoorB - 0.6);
-				Lintel(DoorB);
-				Partition(DoorB + 0.6, InnerW * 0.5);
+				const TArray<double> Doors = HallDoors(Floor);
+				double From = -InnerW * 0.5;
+				for (const double At : Doors)
+				{
+					Partition(From, At - 0.6);
+					Lintel(At);
+					From = At + 0.6;
+					EmitClear(TEXT("Door"), At, Y, 1.2, Wall + 2.4, Z0, 2.3);
+				}
+				Partition(From, InnerW * 0.5);
 				// 방 문(여닫이, 방 쪽을 본다) — 계단 복도에서 들어가며 연다.
 				if (P.bInteriorDoors)
 				{
-					EmitDoor(DoorA, Y, Z0, -90.0, TEXT("Hinged"), 1.2);
-					EmitDoor(DoorB, Y, Z0, -90.0, TEXT("Hinged"), 1.2);
+					for (const double At : Doors)
+					{
+						EmitDoor(At, Y, Z0, -90.0, TEXT("Hinged"), 1.2);
+					}
 				}
-				const double RoomDepth = (HallSouth - Wall) - (-InnerD * 0.5);
-				if (InnerW >= 12.0 && RoomDepth >= 4.0)
+				if (bRoomSplit)
 				{
 					const double RoomMid = (-InnerD * 0.5 + HallSouth - Wall) * 0.5;
 					const double Top = HallSouth - Wall;
@@ -393,6 +564,7 @@ namespace LBBuilding
 					{
 						EmitDoor(0.0, RoomMid, Z0, 0.0, TEXT("Hinged"), 1.2);
 					}
+					EmitClear(TEXT("Door"), 0.0, RoomMid, Wall + 2.4, 1.2, Z0, 2.3);
 				}
 			}
 
@@ -429,6 +601,13 @@ namespace LBBuilding
 				}
 			}
 		}
+		// 계단 복도 전부(두 줄 · 양 끝 층계참) — 맨 아래부터 마지막 계단이 닿는 층 위 2m까지. 층계참 · 계단 구멍 둘레에 잡동사니가 서면 못 오른다
+		if (bGroundFlight)
+		{
+			const int32 Flights = Floors - 1 + (bRoofStairs ? 1 : 0);
+			EmitClear(TEXT("Stair"), 0.0, (HallSouth + InnerD * 0.5) * 0.5, InnerW, InnerD * 0.5 - HallSouth, 0.0, Flights * H + 2.0);
+		}
+
 		/**
 		 * **실내 가구**(`furnish=house|office|barracks|factory|warehouse`). 방(계단 복도 남쪽 — 넓으면 동서 둘)마다 벽을 따라 가구를 세우고 가운데를
 		 * 채운다. 빈 상자 방은 방 싸움이 "모퉁이 둘"뿐이었다 — 침대 · 장 · 책상이 서면 방 안에 숨을 자리와 훑을 모서리가 생긴다.
@@ -484,12 +663,10 @@ namespace LBBuilding
 				Out.Add(Piece);
 			};
 
-			const bool bSplit = bStairs && InnerW >= 12.0 && (HallSouth - Wall) - (-InnerD * 0.5) >= 4.0;
-			const double RoomS = -InnerD * 0.5;
-			const double RoomN = bStairs ? HallSouth - Wall : InnerD * 0.5;
-			const double RoomMid = (RoomS + RoomN) * 0.5;
-			const double DoorA = -InnerW * 0.25;
-			const double DoorB = InnerW * 0.25;
+			const bool bSplit = bRoomSplit;
+			const double RoomS = RoomSouth;
+			const double RoomN = RoomNorth;
+			const double RoomMid = RoomCenterY;
 
 			for (int32 Floor = 0; Floor < Floors; ++Floor)
 			{
@@ -498,15 +675,17 @@ namespace LBBuilding
 				TArray<FVector2D> Doors;
 				if (Floor == 0)
 				{
-					if (P.Doors.Contains(TEXT("s"))) { Doors.Add(FVector2D(0.0, -InnerD * 0.5)); }
-					if (P.Doors.Contains(TEXT("n"))) { Doors.Add(FVector2D(0.0, InnerD * 0.5)); }
-					if (P.Doors.Contains(TEXT("w"))) { Doors.Add(FVector2D(-InnerW * 0.5, 0.0)); }
-					if (P.Doors.Contains(TEXT("e"))) { Doors.Add(FVector2D(InnerW * 0.5, 0.0)); }
+					if (ExteriorDoors[0].bOn) { Doors.Add(FVector2D(ExteriorDoors[0].At, -InnerD * 0.5)); }
+					if (ExteriorDoors[1].bOn) { Doors.Add(FVector2D(ExteriorDoors[1].At, InnerD * 0.5)); }
+					if (ExteriorDoors[2].bOn) { Doors.Add(FVector2D(-InnerW * 0.5, ExteriorDoors[2].At)); }
+					if (ExteriorDoors[3].bOn) { Doors.Add(FVector2D(InnerW * 0.5, ExteriorDoors[3].At)); }
 				}
 				if (bStairs)
 				{
-					Doors.Add(FVector2D(DoorA, RoomN));
-					Doors.Add(FVector2D(DoorB, RoomN));
+					for (const double At : HallDoors(Floor))
+					{
+						Doors.Add(FVector2D(At, RoomN));
+					}
 				}
 				if (bSplit)
 				{
@@ -769,6 +948,8 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 	Text.ParseIntoArray(Lines, TEXT("\n"), false);
 	bool bHeader = false;
 	TArray<FLBShape> Authored;
+	// 건물은 다 읽은 뒤에 펼친다(문 바깥을 보려고 — 아래 "건물 펼치기")
+	TArray<TPair<FLBShape, LBBuilding::FParams>> PendingBuildings;
 
 	for (int32 Index = 0; Index < Lines.Num(); ++Index)
 	{
@@ -1196,7 +1377,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			{
 				Error(TEXT("건물 크기(`size(가로,세로)`)가 없다 — 10×8m로 세운다"));
 			}
-			LBBuilding::Expand(Shape, Building, Authored, OutErrors);
+			PendingBuildings.Emplace(Shape, Building);
 			continue;
 		}
 		/**
@@ -1287,6 +1468,70 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 	if (!bHeader)
 	{
 		OutErrors.Add(TEXT("`Level 이름 size(가로,세로)` 줄이 없다 — 60×40m로 친다"));
+	}
+
+	/**
+	 * **건물 펼치기 — 다른 것을 다 읽은 뒤에**(203 "문을 열면 벽이 있다"). 문 바깥이 벽 · 덩어리 · 엄폐 · 다른 건물 · 울타리로 막혔으면 문을 옆으로
+	 * 옮기거나 뺀다(`LBBuilding::Expand`). 줄 차례대로 펼치면 뒤에 적은 벽 · 건물을 못 봤다. 대칭 맵은 거울 쪽 것도 본다 — 축 가까운 건물은 제 거울
+	 * 짝과 마주 본다. 거울 짝은 펼친 결과를 그대로 거울로 옮기니(아래) 양 편 문 자리가 같다.
+	 */
+	if (PendingBuildings.Num() > 0)
+	{
+		TArray<FLBShape> Around;
+		TArray<int32> AroundOwner;
+		auto AddAround = [&](const FLBShape& Shape, int32 Owner)
+		{
+			Around.Add(Shape);
+			AroundOwner.Add(Owner);
+			if (!Out.Mirror.IsEmpty() && !Shape.bNoMirror)
+			{
+				const FLBShape Mirrored = LBParse::MirrorOf(Shape, Out.Mirror);
+				// 축 위의 것은 하나만 선다 — 제 거울 짝을 벽으로 치면 안 된다. 거울 짝은 자기 것이라도 남이다(마주 보는 두 집).
+				if (!Mirrored.Center.Equals(Shape.Center, 0.01))
+				{
+					Around.Add(Mirrored);
+					AroundOwner.Add(INDEX_NONE);
+				}
+			}
+		};
+		for (const FLBShape& Shape : Authored)
+		{
+			if (Shape.IsGeometry())
+			{
+				AddAround(Shape, INDEX_NONE);
+			}
+		}
+		for (int32 Index = 0; Index < PendingBuildings.Num(); ++Index)
+		{
+			FLBShape Footprint = PendingBuildings[Index].Key;
+			Footprint.Size.Z = PendingBuildings[Index].Value.Floors * PendingBuildings[Index].Value.FloorHeight;
+			AddAround(Footprint, Index);
+		}
+		if (Out.WallHeight > 0.0)
+		{
+			for (int32 Side = 0; Side < 4; ++Side)
+			{
+				FLBShape Fence;
+				Fence.Kind = ELBShapeKind::Wall;
+				Fence.Center = Side < 2 ? FVector2D(Side == 0 ? Out.Size.X * 0.5 : -Out.Size.X * 0.5, 0.0) : FVector2D(0.0, Side == 2 ? Out.Size.Y * 0.5 : -Out.Size.Y * 0.5);
+				Fence.Size = Side < 2 ? FVector(Out.WallThickness, Out.Size.Y, Out.WallHeight) : FVector(Out.Size.X, Out.WallThickness, Out.WallHeight);
+				Fence.bNoMirror = true;
+				AddAround(Fence, INDEX_NONE);
+			}
+		}
+		for (int32 Index = 0; Index < PendingBuildings.Num(); ++Index)
+		{
+			TArray<FLBShape> Others;
+			Others.Reserve(Around.Num());
+			for (int32 A = 0; A < Around.Num(); ++A)
+			{
+				if (AroundOwner[A] != Index)
+				{
+					Others.Add(Around[A]);
+				}
+			}
+			LBBuilding::Expand(PendingBuildings[Index].Key, PendingBuildings[Index].Value, Authored, OutErrors, Others);
+		}
 	}
 
 	// 대칭을 펼친다. 축 위(자기 자신과 겹치는 자리)에 놓인 것은 하나만.
