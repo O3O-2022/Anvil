@@ -3270,12 +3270,18 @@ namespace WB
 		}
 	}
 
-	/** `width(n)` · `height(n)`는 크기 상자로 감싼다(칸이 크기를 안 정해 주는 자리에서도 먹게). */
+	/**
+	 * `width(n)` · `height(n)`는 크기 상자로 감싼다(칸이 크기를 안 정해 주는 자리에서도 먹게).
+	 * `minwidth(n)` · `minheight(n)`는 **최소만** 준다 — 글자 크기 · 긴 번역으로 내용이 커지면 칸도 커진다. 설정 창 줄이 44 고정이라
+	 * 고르는 칸(콤보 — 본문 줄 높이 + 안쪽 여백 52)이 눌려 값 글자가 판 밖으로 삐져나왔다.
+	 */
 	UWidget* WrapLayoutSize(UWidgetTree* Tree, UWidget* Widget, const FWBLayoutLine& Line)
 	{
 		const FString* Width = Line.Options.Find(TEXT("width"));
 		const FString* Height = Line.Options.Find(TEXT("height"));
-		if (!Width && !Height)
+		const FString* MinWidth = Line.Options.Find(TEXT("minwidth"));
+		const FString* MinHeight = Line.Options.Find(TEXT("minheight"));
+		if (!Width && !Height && !MinWidth && !MinHeight)
 		{
 			return Widget;
 		}
@@ -3287,6 +3293,14 @@ namespace WB
 		if (Height)
 		{
 			Box->SetHeightOverride(FCString::Atof(**Height));
+		}
+		if (MinWidth)
+		{
+			Box->SetMinDesiredWidth(FCString::Atof(**MinWidth));
+		}
+		if (MinHeight)
+		{
+			Box->SetMinDesiredHeight(FCString::Atof(**MinHeight));
 		}
 		Box->AddChild(Widget);
 		return Box;
