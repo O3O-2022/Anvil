@@ -490,6 +490,11 @@ UInstancedStaticMeshComponent* ALevelBuilderInstance::GetMaterialLayer(int32 Lay
 	}
 	// 머티리얼마다 층 하나 — 인스턴스 메쉬는 부품 하나에 머티리얼 하나라서.
 	UInstancedStaticMeshComponent* Component = NewObject<UInstancedStaticMeshComponent>(this, *FString::Printf(TEXT("LB_%s_%d"), *MaterialName.ToString(), Layer), RF_Transient);
+	/**
+	 * **네트워크가 가리킬 수 있게**(`SetNetAddressable`) — 판 중에 만든 부품은 원래 이름으로 못 찾아 손님에게 "서 있는 땅"(이동 기반)을 보낼 때마다
+	 * `SupportsObject … NOT Supported` 경고가 났다(멀티 괴롭히기 시험 2026-10-07, 5분에 240줄). 서버 · 손님이 같은 스펙으로 **같은 이름**을 세우므로 이름으로 맞는다.
+	 */
+	Component->SetNetAddressable();
 	Component->SetupAttachment(GetRootComponent());
 	Component->SetMobility(EComponentMobility::Movable);
 	Component->RegisterComponent();
@@ -837,6 +842,7 @@ UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropNam
 	 */
 	UInstancedStaticMeshComponent* Component = NewObject<UHierarchicalInstancedStaticMeshComponent>(this,
 		*FString::Printf(TEXT("LBProp_%s_%d_%d"), *PropName.ToString(), Chunk.X + 1000, Chunk.Y + 1000), RF_Transient);
+	Component->SetNetAddressable(); // 이름이 정해져 있어 손님도 같은 것을 찾는다(위 `LB_` 층과 같다)
 	Component->SetupAttachment(GetRootComponent());
 	Component->SetMobility(EComponentMobility::Movable);
 	Component->SetStaticMesh(Mesh);
@@ -1515,6 +1521,7 @@ void ALevelBuilderInstance::BuildTerrain()
 	if (!TerrainMesh)
 	{
 		TerrainMesh = NewObject<UProceduralMeshComponent>(this, TEXT("TerrainMesh"), RF_Transient);
+		TerrainMesh->SetNetAddressable(); // 병사가 서는 땅 — 이동 기반으로 손님에게 간다(`LB_` 층과 같은 까닭)
 		TerrainMesh->SetupAttachment(GetRootComponent());
 		TerrainMesh->bUseComplexAsSimpleCollision = true;
 		TerrainMesh->SetCollisionProfileName(TEXT("BlockAll"));
@@ -1537,6 +1544,7 @@ void ALevelBuilderInstance::BuildTerrain()
 	while (TerrainChunks.Num() < ChunkCount)
 	{
 		UProceduralMeshComponent* Chunk = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("TerrainChunk_%d"), TerrainChunks.Num()), RF_Transient);
+		Chunk->SetNetAddressable();
 		Chunk->SetupAttachment(GetRootComponent());
 		Chunk->bUseComplexAsSimpleCollision = true;
 		Chunk->SetCollisionProfileName(TEXT("BlockAll"));
