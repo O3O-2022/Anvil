@@ -1114,6 +1114,15 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Kind = ELBShapeKind::NavZone;
 			Shape.Size = FVector(200.0, 200.0, 0.0);
 		}
+		else if (Kind == TEXT("clear"))
+		{
+			/**
+			 * **비워 둘 곳을 손으로**(`Clear at() size(가로,세로)`) — 건물이 저절로 내는 것(문 앞 · 계단)과 같은 칸이라 빈 땅 나무 · 덤불 · 벽 밑 잡동사니가 피한다.
+			 * 활주로 · 헬기장 · 주행로처럼 바닥은 그대로인데 아무것도 서면 안 되는 곳(개발 맵 활주로에 나무가 서서 전투기가 못 떴다 — 2026-10-06).
+			 */
+			Shape.Kind = ELBShapeKind::Clear;
+			Shape.Size = FVector(20.0, 20.0, 30.0);
+		}
 		else if (Kind == TEXT("forest"))
 		{
 			// 숲 구역 — 크기 칸이 네모(가로 · 세로), 밀도 · 빈터 · 소품은 `이름=값`(`Shape.Props`)으로 받는다.
