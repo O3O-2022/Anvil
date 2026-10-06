@@ -1530,7 +1530,20 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 					Others.Add(Around[A]);
 				}
 			}
+			const int32 FirstPiece = Authored.Num();
 			LBBuilding::Expand(PendingBuildings[Index].Key, PendingBuildings[Index].Value, Authored, OutErrors, Others);
+			/**
+			 * **대칭선 위의 건물은 조각도 거울로 옮기지 않는다**(203 — 2026-10-06 `LB.Check`). 건물 자리는 축 위라 한 채만 서는데, 펼친 조각(벽 · 계단 ·
+			 * 칸막이 · 가구)은 저마다 축 밖에 있어 하나씩 거울 짝이 생겼다 — 한 건물 안에 거울 계단 · 벽이 한 벌 더 서서 문을 열면 벽이고 계단 위에
+			 * 거울 계단 · 칸막이가 있었다(Farmland 가운데 창고: 문 앞 12곳 · 계단 17곳이 전부 거울 짝).
+			 */
+			if (!Out.Mirror.IsEmpty() && LBParse::MirrorOf(PendingBuildings[Index].Key, Out.Mirror).Center.Equals(PendingBuildings[Index].Key.Center, 0.01))
+			{
+				for (int32 Piece = FirstPiece; Piece < Authored.Num(); ++Piece)
+				{
+					Authored[Piece].bNoMirror = true;
+				}
+			}
 		}
 	}
 
