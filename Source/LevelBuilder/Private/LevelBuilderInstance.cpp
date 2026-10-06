@@ -159,8 +159,19 @@ namespace LBBuild
 					Generation->GetUnderlyingProperty()->SetIntPropertyValue(Generation->ContainerPtrToValuePtr<void>(NavMesh),
 						static_cast<int64>(ERuntimeGenerationType::Dynamic));
 				}
+				/**
+				 * **타일을 크게(10 → 40m)** — 기본 10m 타일은 몇 km 맵에서 수천 장이라 판이 열린 뒤 1 ~ 3분 동안 굽고 있었다(국경 80봇: 49초에 남은 일
+				 * 6144 · 그동안 게임 스레드 5 ~ 15ms, AI는 길이 없는 곳에서 서 있었다). 큰 타일은 장 수가 16분의 1이라 처음 굽기가 훨씬 빠르다. 판 중에 다시 굽는 일은
+				 * 거의 없다(움직이는 것은 내비에 안 닿게 해 두었다 — `CB.NavMovers`)
+				 */
+				NavMesh->TileSizeUU = 4000.f;
 				NavMesh->FinishSpawning(FTransform::Identity);
+				UE_LOG(LogLevelBuilder, Log, TEXT("내비메시를 세웠다(동적 · 타일 %.0fm)"), NavMesh->TileSizeUU / 100.f);
 			}
+		}
+		else
+		{
+			UE_LOG(LogLevelBuilder, Log, TEXT("맵에 있던 내비메시를 쓴다(타일 %.0fm)"), NavMesh->TileSizeUU / 100.f);
 		}
 
 		double Top = 3.0;
