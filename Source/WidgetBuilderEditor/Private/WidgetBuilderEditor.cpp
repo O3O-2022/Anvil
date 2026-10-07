@@ -1151,9 +1151,10 @@ namespace WB
 					FMargin Offsets;
 					Offsets.Left = Spot.X;
 					Offsets.Top = Spot.Y;
-					// 채우는 축의 반대쪽은 여백이다(대개 0). 한 점인 축은 크기다.
-					Offsets.Right = bFillX ? 0.f : Extent.X;
-					Offsets.Bottom = bFillY ? 0.f : Extent.Y;
+					// 채우는 축의 반대쪽은 **여백**(`size()`의 그 축 값 — 안 적으면 0), 한 점인 축은 크기다. 예전에는 채우는 축의 반대쪽을 늘 0으로
+					// 밀어 `@Fill pos(56,206)`이 오른쪽 · 아래 끝까지 붙어 바닥 단추를 덮었다(맵 선택 세 기둥, 2026-10-07)
+					Offsets.Right = Extent.X;
+					Offsets.Bottom = Extent.Y;
 
 					CanvasSlot->SetAutoSize(false);
 					CanvasSlot->SetOffsets(Offsets);
@@ -3132,7 +3133,13 @@ namespace WB
 
 		// 상자 칸: 여백 · 채움 · 정렬
 		const FString* Pad = Line.Options.Find(TEXT("pad"));
-		const bool bFill = Line.Flags.Contains(TEXT("fill"));
+		/**
+		 * `fill` = 남는 자리를 나눠 갖는다(무게 1), `fill(1.5)` = 무게를 정해서. 비율을 못 적던 때는 세 기둥 창(맵 선택)을 1920 기준 좌표로 박아
+		 * 16:10(UI 폭 1728)에서 오른쪽 기둥이 가운데 기둥을 덮었다(2026-10-07 해상도 비교).
+		 */
+		const FString* FillWeight = Line.Options.Find(TEXT("fill"));
+		const bool bFill = Line.Flags.Contains(TEXT("fill")) || FillWeight != nullptr;
+		const float FillValue = FillWeight ? FMath::Max(0.05f, FCString::Atof(**FillWeight)) : 1.f;
 		if (UVerticalBoxSlot* VSlot = Cast<UVerticalBoxSlot>(Widget->Slot))
 		{
 			if (Pad)
@@ -3144,7 +3151,9 @@ namespace WB
 			}
 			if (bFill)
 			{
-				VSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				FSlateChildSize Size(ESlateSizeRule::Fill);
+				Size.Value = FillValue;
+				VSlot->SetSize(Size);
 			}
 			if (Line.Flags.Contains(TEXT("center")))
 			{
@@ -3181,7 +3190,9 @@ namespace WB
 				: Line.Flags.Contains(TEXT("vfill")) ? VAlign_Fill : VAlign_Center);
 			if (bFill)
 			{
-				HSlot->SetSize(FSlateChildSize(ESlateSizeRule::Fill));
+				FSlateChildSize Size(ESlateSizeRule::Fill);
+				Size.Value = FillValue;
+				HSlot->SetSize(Size);
 			}
 		}
 
