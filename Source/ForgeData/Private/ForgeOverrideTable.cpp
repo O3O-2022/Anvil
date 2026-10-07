@@ -103,7 +103,35 @@ void FForgeOverrideTable::Reload()
 	{
 		UE_LOG(LogForgeData, Log, TEXT("표 없음: %s"), *AbsolutePath);
 	}
+	ReadOverlays();
 	bDirty = false;
+	Parse();
+}
+
+void FForgeOverrideTable::ReadOverlays()
+{
+	OverlayLines.Reset();
+	for (const FString& Path : OverlayPaths)
+	{
+		TArray<FString>& Into = OverlayLines.AddDefaulted_GetRef();
+		FString OverlayText;
+		if (FFileHelper::LoadFileToString(OverlayText, *Path))
+		{
+			OverlayText.ParseIntoArrayLines(Into, false);
+			UE_LOG(LogForgeData, Log, TEXT("덧씌우는 표: %s (%d줄)"), *Path, Into.Num());
+		}
+	}
+}
+
+void FForgeOverrideTable::SetOverlays(const TArray<FString>& InAbsolutePaths)
+{
+	if (InAbsolutePaths == OverlayPaths)
+	{
+		return;
+	}
+	OverlayPaths = InAbsolutePaths;
+	// 본 표의 저장 안 한 편집을 버리지 않게 덧씌운 것만 다시 읽는다
+	ReadOverlays();
 	Parse();
 }
 
@@ -169,6 +197,33 @@ void FForgeOverrideTable::Parse()
 	if (Sections.Num() > 0)
 	{
 		Sections.Last().LastLine = Lines.Num() - 1;
+	}
+	// 덧씌운 파일 — 값만(편집할 줄 범위는 본 표 것뿐). 같은 칸은 뒤가 이기므로 본 표 뒤에 붙이면 덧씌운 것이 이긴다
+	OverlaySectionNames.Reset();
+	for (const TArray<FString>& Overlay : OverlayLines)
+	{
+		TArray<FString> Current;
+		for (const FString& Line : Overlay)
+		{
+			TArray<FString> Names;
+			if (ParseHeader(Line, Names))
+			{
+				Current = MoveTemp(Names);
+				for (const FString& Name : Current)
+				{
+					OverlaySectionNames.AddUnique(Name);
+				}
+				continue;
+			}
+			FString Key, Value, Comment;
+			if (Current.Num() > 0 && SplitLine(Line, Key, Value, Comment))
+			{
+				for (const FString& Name : Current)
+				{
+					Values.FindOrAdd(Name).Emplace(Key, Value);
+				}
+			}
+		}
 	}
 }
 
@@ -270,6 +325,10 @@ TArray<FString> FForgeOverrideTable::GetSectionNames() const
 		{
 			Names.AddUnique(Name);
 		}
+	}
+	for (const FString& Name : OverlaySectionNames)
+	{
+		Names.AddUnique(Name);
 	}
 	return Names;
 }

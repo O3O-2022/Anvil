@@ -30,6 +30,14 @@ public:
 	/** 파일을 다시 읽는다. 저장 안 한 편집은 버린다. */
 	void Reload();
 
+	/**
+	 * **덧씌울 파일**(절대 경로들 — 앞의 것부터) — 본 표 **뒤에** 읽어 같은 절 · 같은 칸이면 이것이 이긴다. 편집 · 저장은 본 표만 한다.
+	 * 모드가 제 표(`Mods/<모드>/Balance/Weapons.ini`)를 본편 표를 안 건드리고 얹는 길 — 이 플러그인은 게임을 모르므로 경로는 부르는 쪽이 준다.
+	 * 같은 목록이면 다시 안 읽는다.
+	 */
+	void SetOverlays(const TArray<FString>& InAbsolutePaths);
+	const TArray<FString>& GetOverlays() const { return OverlayPaths; }
+
 	/** 파일로 쓴다. */
 	bool Save();
 
@@ -48,7 +56,7 @@ public:
 	/** 이 절에 직접 적힌 칸 이름들. */
 	TArray<FString> GetKeys(const FString& Section) const;
 
-	/** 절 이름들(쉼표로 묶인 것도 하나씩). */
+	/** 절 이름들(쉼표로 묶인 것도 하나씩) — 덧씌운 파일의 절까지. */
 	TArray<FString> GetSectionNames() const;
 
 	/**
@@ -78,6 +86,7 @@ public:
 private:
 	explicit FForgeOverrideTable(const FString& InAbsolutePath);
 	void Parse();
+	void ReadOverlays();
 
 	struct FSectionRange
 	{
@@ -92,6 +101,11 @@ private:
 
 	FString AbsolutePath;
 	TArray<FString> Lines;
+	TArray<FString> OverlayPaths;
+	/** 덧씌운 파일마다 줄들(읽기만 — 편집은 본 표). */
+	TArray<TArray<FString>> OverlayLines;
+	/** 덧씌운 파일에만 있는 절 이름들(`GetSectionNames`). */
+	TArray<FString> OverlaySectionNames;
 	TArray<FSectionRange> Sections;
 	/** 절 이름 → (칸, 값). 파일 순서 — 같은 칸이 두 번이면 뒤가 이긴다. */
 	TMap<FString, TArray<TPair<FString, FString>>> Values;
