@@ -3,6 +3,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialExpression.h"
 #include "MaterialEditingLibrary.h"
+#include "MaterialShared.h"
 
 namespace
 {
@@ -69,4 +70,25 @@ UMaterialExpression* UForgeMaterialLibrary::GetMaterialPropertyInputByName(UMate
 		OutOutputName = UMaterialEditingLibrary::GetMaterialPropertyInputNodeOutputName(Material, Property);
 	}
 	return Node;
+}
+
+TArray<FString> UForgeMaterialLibrary::GetMaterialCompileErrors(UMaterial* Material)
+{
+	TArray<FString> Out;
+	if (!Material)
+	{
+		Out.Add(TEXT("재질 없음"));
+		return Out;
+	}
+	Material->ForceRecompileForRendering();
+	if (FMaterialResource* Resource = Material->GetMaterialResource(ERHIFeatureLevel::SM5))
+	{
+		Resource->FinishCompilation();
+		Out.Append(Resource->GetCompileErrors());
+	}
+	else
+	{
+		Out.Add(TEXT("재질 리소스 없음"));
+	}
+	return Out;
 }

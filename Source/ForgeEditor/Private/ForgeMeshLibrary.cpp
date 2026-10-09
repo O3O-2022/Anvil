@@ -209,3 +209,22 @@ int32 UForgeMeshLibrary::GetMeshLODCount(UObject* Mesh)
 	}
 	return 0;
 }
+
+int32 UForgeMeshLibrary::SetStaticMeshBuildFlags(UStaticMesh* Mesh, bool bGenerateLightmapUVs, bool bFullPrecisionUVs, bool bRecomputeNormals, bool bRecomputeTangents)
+{
+	if (!Mesh || Mesh->GetNumSourceModels() == 0)
+	{
+		return -1;
+	}
+	FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
+	Mesh->Modify();
+	FMeshBuildSettings& Build = Mesh->GetSourceModel(0).BuildSettings;
+	Build.bGenerateLightmapUVs = bGenerateLightmapUVs;
+	Build.bUseFullPrecisionUVs = bFullPrecisionUVs;
+	Build.bRecomputeNormals = bRecomputeNormals;
+	Build.bRecomputeTangents = bRecomputeTangents;
+	Mesh->Build(true);
+	FStaticMeshCompilingManager::Get().FinishCompilation({ Mesh });
+	Mesh->MarkPackageDirty();
+	return Mesh->GetNumUVChannels(0);
+}

@@ -41,6 +41,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh", meta = (ScriptName = "DescribeMeshLods"))
 	static FString DescribeMeshLODs(UObject* Mesh);
 
+	/**
+	 * LOD0 빌드 설정을 바꾸고 다시 짓는다 — 돌려주는 것은 다시 지은 뒤의 UV 채널 수. 파이썬의 `EditorStaticMeshLibrary.set_lod_build_settings`는
+	 * 헤드리스(-run=pythonscript)에서 조용히 안 먹었다(라이트맵 UV가 채널 1을 덮어 VAT 정점 번호가 사라졌다, 대기열 281)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh")
+	static int32 SetStaticMeshBuildFlags(UStaticMesh* Mesh, bool bGenerateLightmapUVs, bool bFullPrecisionUVs, bool bRecomputeNormals, bool bRecomputeTangents);
+
 	/** LOD 개수(렌더 자료 기준). 메쉬가 아니면 0. */
 	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh")
 	static int32 GetMeshLODCount(UObject* Mesh);

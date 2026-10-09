@@ -38,4 +38,11 @@ public:
 	/** 출력 핀에 이어진 노드와 그 출력 이름(없으면 None). */
 	UFUNCTION(BlueprintCallable, Category = "Forge|Material")
 	static UMaterialExpression* GetMaterialPropertyInputByName(UMaterial* Material, const FString& PropertyName, FString& OutOutputName);
+
+	/**
+	 * 지금 RHI 수준(SM5)으로 셰이더를 굽고 **컴파일 오류 줄**을 돌려준다(비면 통과). 게임 로그에는 "Failed to compile Material … Default Material will be used"만
+	 * 남고 까닭이 없다 — 스크립트로 지은 재질(커스텀 노드 · 정점 셰이더 그림 읽기)은 이것으로 먼저 본다
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Material")
+	static TArray<FString> GetMaterialCompileErrors(UMaterial* Material);
 };
