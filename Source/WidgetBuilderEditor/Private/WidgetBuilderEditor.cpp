@@ -1997,14 +1997,15 @@ namespace WB
 	 */
 	/**
 	 * **번역할 수 있는 글자** — 이름표(네임스페이스 `UI.<위젯 블루프린트>` · 키 = 위젯 이름)를 붙인다. `FText::FromString`은 "문자열로
-	 * 만든 글자"라 번역 모으기(GatherText)가 건너뛰어, 배치 파일에 적은 글자가 어떤 언어에서도 한국어로 남았다. 키는 위젯 이름이라 다시
-	 * 짜도 같다(번역이 안 끊긴다).
+	 * 만든 글자"라 번역 모으기(GatherText)가 건너뛰어, 배치 파일에 적은 글자가 어떤 언어에서도 한국어로 남았다.
+	 * **키는 글자 자체** — 위젯 이름(`L_Header_13`)으로 두었더니 배치를 다시 짜거나 한 줄을 더할 때마다 자동 이름의 번호가 밀려 키가 바뀌고, 구워 둔
+	 * 번역이 안 맞아 한국어로 나왔다(대기열 364 — 영어판 출격 화면의 `판 길이`). 같은 창 안의 같은 글자는 한 번역을 나눠 쓴다.
 	 */
 	FText LocalizableText(const UWidget* Widget, const FString& Literal)
 	{
 		const UWidgetBlueprint* Owner = Widget ? Widget->GetTypedOuter<UWidgetBlueprint>() : nullptr;
 		const FString Namespace = FString::Printf(TEXT("UI.%s"), Owner ? *Owner->GetName() : TEXT("Widget"));
-		return FText::ChangeKey(FTextKey(Namespace), FTextKey(Widget ? Widget->GetName() : Literal), FText::FromString(Literal));
+		return FText::ChangeKey(FTextKey(Namespace), FTextKey(Literal), FText::FromString(Literal));
 	}
 
 	void SetButtonLabel(UButton* Button, const FString& Label)
