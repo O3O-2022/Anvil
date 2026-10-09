@@ -2,6 +2,7 @@
 
 #include "LevelBuilderInstance.h"
 
+#include "LandscapeProxy.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 
@@ -528,7 +529,8 @@ void ALevelBuilderInstance::BuildGeometry()
 	}
 	// 바닥 — 두께를 두는 이유: 얇은 판은 빠르게 구르거나 떨어질 때 뚫고 내려간다.
 	BuildTerrain();
-	if (Spec.bFloor && !Spec.bTerrain && BlockLayers.IsValidIndex(LBBuild::Floor))
+	// 손으로 다듬는 땅이 바닥이다 — 바닥 상자를 또 깔면 랜드스케이프를 깎아도 상자가 가린다
+	if (Spec.bFloor && !Spec.bTerrain && !GroundLandscape && BlockLayers.IsValidIndex(LBBuild::Floor))
 	{
 		FLBShape Floor;
 		Floor.Center = FVector2D::ZeroVector;
@@ -1502,8 +1504,13 @@ void ALevelBuilderInstance::BuildTerrain()
 {
 	TerrainHeights.Reset();
 	TerrainNX = TerrainNY = 0;
-	// 언덕이 없어도 판 곳(`dig`)이 있으면 세운다(`ComputeTerrainHeights`와 같은 조건).
-	if (!Spec.bTerrain || (Spec.TerrainHeight <= 0.0 && !Spec.Shapes.ContainsByPredicate([](const FLBShape& Shape) { return Shape.Dig > 0.0; })))
+	// 언덕이 없어도 판 곳(`dig`)이 있으면 세운다(`ComputeTerrainHeights`와 같은 조건). 손으로 다듬는 땅(`GroundLandscape`)이 있으면 메쉬는 안 짓고
+	// 높이 표만 남긴다(랜드스케이프 충돌이 아직 없을 때 `GetTerrainHeight`가 쓴다).
+	if (GroundLandscape)
+	{
+		TerrainHeights = ComputeTerrainHeights(Spec, TerrainNX, TerrainNY);
+	}
+	if (GroundLandscape || !Spec.bTerrain || (Spec.TerrainHeight <= 0.0 && !Spec.Shapes.ContainsByPredicate([](const FLBShape& Shape) { return Shape.Dig > 0.0; })))
 	{
 		if (TerrainMesh)
 		{
@@ -1620,6 +1627,15 @@ void ALevelBuilderInstance::BuildTerrain()
 
 float ALevelBuilderInstance::GetTerrainHeight(const FVector2D& LocalCm) const
 {
+	// 손으로 다듬은 땅이 있으면 그 높이 — 충돌이 아직 없거나(로딩 순서) 랜드스케이프 밖이면 스펙 높이로 떨어진다
+	if (const ALandscapeProxy* Landscape = Cast<ALandscapeProxy>(GroundLandscape.Get()))
+	{
+		const FVector World = GetActorTransform().TransformPosition(FVector(LocalCm, 0.0));
+		if (const TOptional<float> Height = Landscape->GetHeightAtLocation(World); Height.IsSet())
+		{
+			return Height.GetValue() - static_cast<float>(GetActorLocation().Z);
+		}
+	}
 	if (TerrainNX < 2 || TerrainNY < 2 || TerrainHeights.Num() != TerrainNX * TerrainNY)
 	{
 		return 0.f;
@@ -1640,4 +1656,49 @@ float ALevelBuilderInstance::GetTerrainHeight(const FVector2D& LocalCm) const
 	const float H01 = TerrainHeights[(Y0 + 1) * TerrainNX + X0];
 	const float H11 = TerrainHeights[(Y0 + 1) * TerrainNX + X0 + 1];
 	return FMath::Lerp(FMath::Lerp(H00, H10, Ax), FMath::Lerp(H01, H11, Ax), Ay);
+}
+
+TArray<float> ALevelBuilderInstance::SampleSpecTerrain(float QuadCm, int32 QuadsX, int32 QuadsY) const
+{
+	TArray<float> Out;
+	Out.Init(0.f, (QuadsX + 1) * (QuadsY + 1));
+	int32 NX = 0;
+	int32 NY = 0;
+	const TArray<float> Grid = ComputeTerrainHeights(Spec, NX, NY);
+	if (NX < 2 || NY < 2 || Grid.Num() != NX * NY)
+	{
+		return Out;
+	}
+	const double Cell = Spec.TerrainCell * 100.0;
+	for (int32 Y = 0; Y <= QuadsY; ++Y)
+	{
+		for (int32 X = 0; X <= QuadsX; ++X)
+		{
+			// 스펙 격자도 맵 남서 구석부터 — 같은 자리를 겹선형으로
+			const double Fx = FMath::Clamp(X * QuadCm / Cell, 0.0, double(NX - 1));
+			const double Fy = FMath::Clamp(Y * QuadCm / Cell, 0.0, double(NY - 1));
+			const int32 X0 = FMath::Min(FMath::FloorToInt(Fx), NX - 2);
+			const int32 Y0 = FMath::Min(FMath::FloorToInt(Fy), NY - 2);
+			const float Ax = static_cast<float>(Fx - X0);
+			const float Ay = static_cast<float>(Fy - Y0);
+			const float H0 = FMath::Lerp(Grid[Y0 * NX + X0], Grid[Y0 * NX + X0 + 1], Ax);
+			const float H1 = FMath::Lerp(Grid[(Y0 + 1) * NX + X0], Grid[(Y0 + 1) * NX + X0 + 1], Ax);
+			Out[Y * (QuadsX + 1) + X] = FMath::Lerp(H0, H1, Ay);
+		}
+	}
+	return Out;
+}
+
+FName ALevelBuilderInstance::GetGroundMaterialName() const
+{
+	if (Spec.bTerrain && !Spec.TerrainMaterial.IsNone())
+	{
+		return Spec.TerrainMaterial;
+	}
+	if (!Spec.FloorMaterial.IsNone())
+	{
+		return Spec.FloorMaterial;
+	}
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	return Settings && Settings->LayerMaterials.IsValidIndex(LBBuild::Floor) ? Settings->LayerMaterials[LBBuild::Floor] : NAME_None;
 }

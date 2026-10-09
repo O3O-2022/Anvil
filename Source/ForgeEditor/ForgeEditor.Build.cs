@@ -19,6 +19,11 @@ public class ForgeEditor : ModuleRules
 			"RenderCore",
 			"AssetTools",
 			"AssetRegistry",
+			// 랜드스케이프를 높이 표로(`ForgeLandscapeLibrary` — 파이썬에 없는 굽기)
+			"Landscape",
+			"PhysicsCore",
+			// LandscapeEdit.h가 InstancedFoliageActor.h를 끌어온다
+			"Foliage",
 			"Kismet",
 			"KismetCompiler",
 			"BlueprintGraph",

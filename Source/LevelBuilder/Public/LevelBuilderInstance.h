@@ -56,8 +56,27 @@ public:
 
 	const FLBLevelSpec& GetSpec() const { return Spec; }
 
-	/** 지형 높이(cm, 이 액터 기준) — 지형이 없거나 맵 밖이면 0. 소품 · 게임 액터를 땅에 앉힐 때. */
+	/** 지형 높이(cm, 이 액터 기준) — 지형이 없거나 맵 밖이면 0. 소품 · 게임 액터를 땅에 앉힐 때. `GroundLandscape`가 있으면 그 높이. */
 	float GetTerrainHeight(const FVector2D& LocalCm) const;
+
+	/**
+	 * **손으로 다듬는 땅**(대기열 322 — 사용자 "랜드스케이프 기능, 내가 엔진에서 수정하기 쉬운 형태로"). 맵을 굳힐 때 스펙 지형을 진짜 랜드스케이프로
+	 * 구워(`cb_make_landscape.py`) 여기 건다. 걸려 있으면 레벨 빌더는 제 지형 메쉬 · 바닥 상자를 안 짓고, 소품 · 게임 액터(본진 · 거점 · 탈것)를
+	 * **랜드스케이프 높이에** 앉힌다 — 에디터의 조각 도구로 언덕을 깎으면 다음 판부터 그 위에 선다. 건물 · 벽은 스펙 높이 그대로(굽기가 그 밑을 눌러 둔다).
+	 * 비우면 예전처럼 스펙으로 짓는다.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Level Builder")
+	TObjectPtr<AActor> GroundLandscape;
+
+	/** 굽기용: 스펙 지형 높이(cm, 이 액터 기준) — 정점 `(QuadsX+1) × (QuadsY+1)`, 칸 `QuadCm`, 맵 남서 구석(−크기/2)부터 줄마다 X. 지형이 없으면 0. */
+	UFUNCTION(BlueprintCallable, Category = "Level Builder")
+	TArray<float> SampleSpecTerrain(float QuadCm, int32 QuadsX, int32 QuadsY) const;
+
+	/** 맵 크기(cm) · 바닥 이름표(지형 `mat=` 또는 `Level floor=`, 없으면 층 기본) — 굽기가 칠 층을 고른다. */
+	UFUNCTION(BlueprintCallable, Category = "Level Builder")
+	FVector2D GetSpecSizeCm() const { return Spec.Size * 100.0; }
+	UFUNCTION(BlueprintCallable, Category = "Level Builder")
+	FName GetGroundMaterialName() const;
 
 	/**
 	 * 지형 높이 표(cm, 정점 `OutNX × OutNY`, 칸 `Spec.TerrainCell` m, 맵 구석부터) — 액터 없이 스펙만으로. 지형이 없으면 빈 배열.

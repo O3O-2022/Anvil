@@ -23,4 +23,12 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Forge|Asset", meta = (ScriptName = "FixupRedirectors"))
 	static int32 FixupRedirectors(const TArray<FString>& PackagePaths, TArray<FString>& OutRedirectors);
+
+	/**
+	 * 꾸러미(`/ALSV4_CPP/…/ALS_CharacterBP`) 안의 **모든 객체**에서 `From` 참조를 `To`로 바꾸고 저장한다(블루프린트면 다시 컴파일). 바꾼 객체 수.
+	 * 합치기(`consolidate_assets`)가 "됐다"면서 블루프린트 하나의 참조를 안 바꿨다(옛 물리 재질 `PM_Skin`, 2026-10-09) — 엔진의 참조 바꾸기 아카이브를
+	 * 꾸러미의 객체마다 직접 돌린다(부품 템플릿 · 그래프 핀 기본값까지).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Asset")
+	static int32 ReplaceReferencesInPackage(const FString& PackageName, UObject* From, UObject* To);
 };

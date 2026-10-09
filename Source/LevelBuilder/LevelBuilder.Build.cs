@@ -24,7 +24,9 @@ public class LevelBuilder : ModuleRules
 			"NavigationSystem",
 			"PhysicsCore",
 			// 지형(`Terrain` 줄) — 판 중에 높이 격자를 메쉬 · 충돌로 세운다(랜드스케이프는 판 중에 못 만든다).
-			"ProceduralMeshComponent"
+			"ProceduralMeshComponent",
+			// 손으로 다듬는 땅(`GroundLandscape`) — 높이를 랜드스케이프에서 읽는다
+			"Landscape"
 		});
 	}
 }
