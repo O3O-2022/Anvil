@@ -166,6 +166,13 @@ namespace LBBuild
 				 * 거의 없다(움직이는 것은 내비에 안 닿게 해 두었다 — `CB.NavMovers`)
 				 */
 				NavMesh->TileSizeUU = 4000.f;
+				/**
+				 * **가파른 계단에도 내비를 깐다** — 건물 계단은 한 단 25cm · 디딤 30cm(40°)다. 리캐스트의 턱 거르기는 "이웃 칸들의 높이 차가 오르는 턱(35cm)을 넘으면
+				 * 가파른 비탈"로 보고 그 칸을 지우는데, 칸이 19cm라 계단 세 칸에 하나는 이웃 둘이 두 단(50cm) 차라 지워졌다 — 계단 위 내비가 토막 나
+				 * **모든 건물의 위층이 내비 섬**이었다(2026-10-11 `CB.Urban map`, 시가지: 위층 바닥 176곳 중 98%에 내비가 깔렸는데 본진에서 걸어갈 길 0곳 ·
+				 * 길 끝은 전부 1층 바닥). 계단 폭을 1.2 → 1.6m로 넓혀도 0이었다(폭이 아니었다). 걸을 수 있는 비탈은 삼각형 기울기(44°)가 이미 거른다
+				 */
+				NavMesh->LedgeSlopeFilterMode = ENavigationLedgeSlopeFilterMode::None;
 				NavMesh->FinishSpawning(FTransform::Identity);
 				UE_LOG(LogLevelBuilder, Log, TEXT("내비메시를 세웠다(동적 · 타일 %.0fm)"), NavMesh->TileSizeUU / 100.f);
 			}

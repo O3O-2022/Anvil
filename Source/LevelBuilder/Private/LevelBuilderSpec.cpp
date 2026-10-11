@@ -287,10 +287,18 @@ namespace LBBuilding
 		auto HallDoors = [&](int32 Floor)
 		{
 			TArray<double> Doors;
+			/**
+			 * **문은 그 층에 올라와 서는 층계참에 낸다.** 홀수 층은 아래층 계단(A줄)이 동쪽으로 올라 동쪽 층계참에 닿고, 짝수 층(2층부터)은 아래층 계단(B줄)이
+			 * 서쪽으로 올라 **서쪽** 층계참에 닿는다. 예전에는 늘 동쪽 층계참이라 짝수 층에서는 문까지 갈 길이 없었다 — 서쪽 층계참과 동쪽 사이가 올라온
+			 * 구멍(B줄)과 올라가는 계단(A줄)뿐이다. 그 층의 방 전부가 사람도 AI도 못 들어가는 칸이었다(2026-10-11 `CB.Urban map` 시가지: 14m · 21m 층
+			 * 0 / 26 · 0 / 12곳, 그 위아래 홀수 층은 전부 닿음)
+			 */
+			const bool bArriveWest = Floor >= 2 && Floor % 2 == 0;
+			const double Landing = bArriveWest ? (-InnerW * 0.5 + X0) * 0.5 : (X1 + InnerW * 0.5) * 0.5;
 			for (const double Wanted : { -InnerW * 0.25, InnerW * 0.25 })
 			{
 				const bool bHitsStairs = Floor > 0 && Wanted + 0.8 > X0 && Wanted - 0.8 < X1;
-				const double At = bHitsStairs ? (X1 + InnerW * 0.5) * 0.5 : Wanted;
+				const double At = bHitsStairs ? Landing : Wanted;
 				if (!Doors.ContainsByPredicate([At](double Kept) { return FMath::Abs(Kept - At) < 1.6; }))
 				{
 					Doors.Add(At);
