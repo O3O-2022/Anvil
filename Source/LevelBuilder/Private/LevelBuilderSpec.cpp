@@ -386,14 +386,20 @@ namespace LBBuilding
 						}
 						const double At = Sign * Try * 0.25;
 						const FVector2D InnerFace = Along * At - Inward * Face;
-						bool bBlocked = false;
+						/**
+						 * 안쪽은 **상자째**(문 폭 ±0.9 · 깊이 1.3m) 겹침을 본다 — 예전엔 0.45m 간격의 점 다섯이라 칸막이(벽 두께 0.2m)가 점 사이로 빠져, 문 바로 안에
+						 * 칸막이가 선 문이 맵 여덟 곳에 22개였다(`LB.Check all`의 "문 앞 막힘 … 제 건물의 벽", 2026-10-15). 바깥은 점으로(건물 · 울타리는 두껍다)
+						 */
+						FBox2D InnerZone(ForceInit);
+						InnerZone += InnerFace + Along * -0.9 + Inward * 0.05;
+						InnerZone += InnerFace + Along * 0.9 + Inward * 1.3;
+						bool bBlocked = Inside.ContainsByPredicate([&InnerZone](const FBox2D& Box) { return Box.Intersect(InnerZone); });
 						for (const double Depth : { 0.3, 0.8, 1.3 })
 						{
 							for (const double Lateral : { -0.9, -0.45, 0.0, 0.45, 0.9 })
 							{
-								const FVector2D In = InnerFace + Inward * Depth + Along * Lateral;
 								const FVector2D OutPoint = InnerFace - Inward * (Wall + Depth) + Along * Lateral * 0.75;
-								bBlocked = bBlocked || Inside.ContainsByPredicate([&In](const FBox2D& Box) { return Box.IsInside(In); }) || OutsideBlocked(OutPoint);
+								bBlocked = bBlocked || OutsideBlocked(OutPoint);
 							}
 						}
 						if (!bBlocked)
