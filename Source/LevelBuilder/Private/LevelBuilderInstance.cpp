@@ -247,7 +247,13 @@ namespace LBBuild
 		}
 		if (Zones == 0)
 		{
-			AddBounds(FVector2D::ZeroVector, Spec.Size, 0.0);
+			/**
+			 * **울타리가 있으면 울타리 안쪽 면까지만.** 경계는 맵 크기 + 양쪽 1m라 울타리(가장자리에 두께 0.4m) 바깥에 0.8m 띠가 남아 거기에도 내비가 깔렸다 —
+			 * 본진과 안 이어진 섬인데 엄폐 · 위치 고르기가 "벽 뒤 자리"로 골라, 병사가 울타리 앞에서 20초 넘게 맴돌았다(Downtown, 목표 y 70.8m · 길 있음 0, 2026-10-19).
+			 * `AddBounds`는 크기에 2m를 더하므로 울타리 두께 + 2m를 뺀다
+			 */
+			const FVector2D Inner = Spec.WallHeight > 0.0 ? Spec.Size - FVector2D(Spec.WallThickness + 2.0, Spec.WallThickness + 2.0) : Spec.Size;
+			AddBounds(FVector2D::ZeroVector, Inner, 0.0);
 		}
 		UE_LOG(LogLevelBuilder, Log, TEXT("%s 내비 경계 %d개(%s)"), *Spec.Name, FMath::Max(1, Zones), Zones > 0 ? TEXT("구역 · 길") : TEXT("맵 전체"));
 	}
