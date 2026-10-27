@@ -58,6 +58,8 @@ private:
 	void ShowSpec(const FString& Name);
 	FString Selected() const;
 	void LoadImage(const FString& Path);
+	/** 설정의 `LevelActions` 단추 줄 */
+	TSharedRef<SWidget> MakeLevelActions();
 
 	TArray<TSharedPtr<FString>> Specs;
 	TSharedPtr<SListView<TSharedPtr<FString>>> SpecList;

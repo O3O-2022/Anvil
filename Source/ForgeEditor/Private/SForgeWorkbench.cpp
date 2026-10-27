@@ -8,6 +8,7 @@
 #include "WidgetBuilderPanel.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
+#include "Editor.h"
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Brushes/SlateDynamicImageBrush.h"
 #include "EdGraph/EdGraph.h"
@@ -198,6 +199,11 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 					}
 				}) ]
 			]
+			// 게임이 설정에 적은 단추(`LevelActions` — 새 맵 올리기 같은 그 게임만의 일)
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f, 6.f, 6.f)
+			[
+				MakeLevelActions()
+			]
 			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
 				SAssignNew(SpecList, SListView<TSharedPtr<FString>>)
@@ -248,6 +254,39 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 		]
 	];
 	RefreshSpecs();
+}
+
+TSharedRef<SWidget> SForgeLevelTab::MakeLevelActions()
+{
+	const TArray<FForgeLevelAction>& Actions = GetDefault<UForgeSettings>()->LevelActions;
+	if (Actions.Num() == 0)
+	{
+		return SNullWidget::NullWidget;
+	}
+	TSharedRef<SWrapBox> Box = SNew(SWrapBox).UseAllottedSize(true);
+	Box->AddSlot()
+	[
+		SNew(STextBlock).Text_Lambda([]()
+		{
+			const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			return T(FString::Printf(TEXT("지금 연 맵: %s  "), World ? *World->GetMapName() : TEXT("-")));
+		})
+	];
+	for (const FForgeLevelAction& Action : Actions)
+	{
+		const FString Command = Action.Command;
+		Box->AddSlot()
+		[
+			Button(Action.Label, Action.Tooltip.IsEmpty() ? Command : Action.Tooltip, [this, Command]()
+			{
+				const UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+				FString Line = Command.Replace(TEXT("{Level}"), World ? *World->GetMapName() : TEXT(""));
+				Line = Line.Replace(TEXT("{Spec}"), *Selected());
+				ForgeOps::RunLine(Line);
+			})
+		];
+	}
+	return Box;
 }
 
 void SForgeLevelTab::RefreshSpecs()
