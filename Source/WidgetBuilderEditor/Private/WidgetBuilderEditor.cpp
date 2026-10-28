@@ -3260,6 +3260,11 @@ namespace WB
 		{
 			Widget->SetVisibility(ESlateVisibility::Collapsed);
 		}
+		else if (Widget->GetVisibility() == ESlateVisibility::Collapsed)
+		{
+			// **`hidden`을 지우면 다시 보인다** — 예전엔 접기만 해서, 명세에서 `hidden`을 뗀 단추가 에셋에 접힌 채 남았다(메인 메뉴 `병사 · 무기` 탭, 2026-10-28)
+			Widget->SetVisibility(ESlateVisibility::Visible);
+		}
 		// 글자는 기본으로 줄을 안 바꾼다 — 설명 한 문단을 넣으면 한 줄로 뻗어 판 밖으로 나간다.
 		//
 		// **배치에 적힌 대로 켜고 끈다.** 예전에는 켜기만 해서, 규격에서 `wrap`을 지워도 에셋에 남아
