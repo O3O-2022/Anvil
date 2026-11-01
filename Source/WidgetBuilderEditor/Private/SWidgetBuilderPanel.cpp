@@ -1,6 +1,7 @@
 // Widget Builder — 창(GUI).
 
 #include "SWidgetBuilderPanel.h"
+#include "ForgeLang.h"
 #include "WidgetBuilderPanel.h"
 
 #include "WidgetBuilderApi.h"
@@ -53,7 +54,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 		}
 	});
 
-	for (const TCHAR* Name : { TEXT("Tarkov"), TEXT("Field"), TEXT("SciFiDark"), TEXT("ModernLight") })
+	for (const TCHAR* Name : { TEXT("Tactical"), TEXT("Field"), TEXT("SciFiDark"), TEXT("ModernLight") })
 	{
 		ThemeOptions.Add(MakeShared<FString>(Name));
 	}
@@ -99,7 +100,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 4.f, 0.f)
 			[
-				SNew(STextBlock).Font(TitleFont()).Text(LOCTEXT("Prefix", "접두어"))
+				SNew(STextBlock).Font(TitleFont()).Text(FForgeLang::Text(TEXT("접두어")))
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 			[
@@ -108,12 +109,12 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 					SNew(SEditableTextBox)
 					.Text_Lambda([this]() { return FText::FromString(Prefix); })
 					.OnTextCommitted_Lambda([this](const FText& New, ETextCommit::Type) { Prefix = New.ToString().TrimStartAndEnd(); RefreshList(); })
-					.ToolTipText(LOCTEXT("PrefixTip", "이 접두어로 시작하는 C++ 위젯 부모만 다룬다(CBHealthWidget → CB)."))
+					.ToolTipText(FForgeLang::Text(TEXT("이 접두어로 시작하는 C++ 위젯 부모만 다룬다(CBHealthWidget → CB).")))
 				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(10.f, 0.f, 4.f, 0.f)
 			[
-				SNew(STextBlock).Font(TitleFont()).Text(LOCTEXT("Folder", "폴더"))
+				SNew(STextBlock).Font(TitleFont()).Text(FForgeLang::Text(TEXT("폴더")))
 			]
 			+ SHorizontalBox::Slot().FillWidth(1.f).VAlign(VAlign_Center)
 			[
@@ -128,20 +129,20 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 			SNew(SWrapBox).UseAllottedSize(true)
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
 			[
-				MakeButton(LOCTEXT("AutoAll", "전부 만들기"),
-					LOCTEXT("AutoAllTip", "WB.AutoAll — C++ 위젯 부모 전부를 위젯 블루프린트로 만들고 배치 · 연결 · 저장. 이미 있는 것은 덮지 않는다."),
+				MakeButton(FForgeLang::Text(TEXT("전부 만들기")),
+					FForgeLang::Text(TEXT("WB.AutoAll — C++ 위젯 부모 전부를 위젯 블루프린트로 만들고 배치 · 연결 · 저장. 이미 있는 것은 덮지 않는다.")),
 					TEXT("AutoAll"), { Prefix, Folder })
 			]
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
 			[
-				MakeButton(LOCTEXT("Update", "C++ 반영"),
-					LOCTEXT("UpdateTip", "WB.AutoUpdateAll — 새로 생긴 칸만 넣는다. 디자이너에서 손댄 배치는 그대로."),
+				MakeButton(FForgeLang::Text(TEXT("C++ 반영")),
+					FForgeLang::Text(TEXT("WB.AutoUpdateAll — 새로 생긴 칸만 넣는다. 디자이너에서 손댄 배치는 그대로.")),
 					TEXT("AutoUpdateAll"), { Prefix })
 			]
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
 			[
-				MakeButton(LOCTEXT("Relayout", "배치 다시"),
-					LOCTEXT("RelayoutTip", "WB.RelayoutAll — 틀을 새로 짠다. **디자이너에서 손본 위치 · 크기는 사라진다.**"),
+				MakeButton(FForgeLang::Text(TEXT("배치 다시")),
+					FForgeLang::Text(TEXT("WB.RelayoutAll — 틀을 새로 짠다. **디자이너에서 손본 위치 · 크기는 사라진다.**")),
 					TEXT("RelayoutAll"), { Prefix })
 			]
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
@@ -173,21 +174,21 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 				+ SHorizontalBox::Slot().AutoWidth().Padding(3.f, 0.f, 0.f, 0.f)
 				[
 					SNew(SButton)
-					.ToolTipText(LOCTEXT("ThemeTip", "WB.ApplyTheme — 고른 테마를 이미 만든 위젯 전부에 다시 입힌다."))
+					.ToolTipText(FForgeLang::Text(TEXT("WB.ApplyTheme — 고른 테마를 이미 만든 위젯 전부에 다시 입힌다.")))
 					.OnClicked_Lambda([this]() { return RunCommand(TEXT("ApplyTheme"), { Theme, Prefix }); })
 					.Content()
 					[
-						SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("ApplyTheme", "테마")).Margin(FMargin(6.f, 3.f))
+						SNew(STextBlock).Font(BodyFont()).Text(FForgeLang::Text(TEXT("테마"))).Margin(FMargin(6.f, 3.f))
 					]
 				]
 			]
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
 			[
-				MakeButton(LOCTEXT("Compile", "컴파일"), LOCTEXT("CompileTip", "WB.Compile"), TEXT("Compile"), {})
+				MakeButton(FForgeLang::Text(TEXT("컴파일")), LOCTEXT("CompileTip", "WB.Compile"), TEXT("Compile"), {})
 			]
 			+ SWrapBox::Slot().Padding(0.f, 0.f, 4.f, 3.f)
 			[
-				MakeButton(LOCTEXT("Save", "저장"), LOCTEXT("SaveTip", "WB.Save"), TEXT("Save"), {})
+				MakeButton(FForgeLang::Text(TEXT("저장")), LOCTEXT("SaveTip", "WB.Save"), TEXT("Save"), {})
 			]
 		]
 
@@ -207,7 +208,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 2.f)
 				[
-					SNew(STextBlock).Font(TitleFont()).Text(LOCTEXT("Blueprints", "위젯 블루프린트"))
+					SNew(STextBlock).Font(TitleFont()).Text(FForgeLang::Text(TEXT("위젯 블루프린트")))
 				]
 				+ SVerticalBox::Slot().FillHeight(1.f)
 				[
@@ -258,7 +259,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 								AddClassName = *Name;
 							}
 						})
-						.ToolTipText(LOCTEXT("AddClassTip", "넣을 위젯 종류. 엔진 · 플러그인 · 이 프로젝트의 위젯 블루프린트까지 전부 들어 있다."))
+						.ToolTipText(FForgeLang::Text(TEXT("넣을 위젯 종류. 엔진 · 플러그인 · 이 프로젝트의 위젯 블루프린트까지 전부 들어 있다.")))
 						.Content()
 						[
 							SNew(STextBlock).Font(BodyFont()).Text_Lambda([this]() { return FText::FromString(AddClassName); })
@@ -269,7 +270,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 						SNew(SBox).WidthOverride(90.f)
 						[
 							SNew(SEditableTextBox)
-							.HintText(LOCTEXT("AddNameHint", "이름"))
+							.HintText(FForgeLang::Text(TEXT("이름")))
 							.Text_Lambda([this]() { return FText::FromString(AddName); })
 							.OnTextCommitted_Lambda([this](const FText& New, ETextCommit::Type) { AddName = New.ToString().TrimStartAndEnd(); })
 						]
@@ -277,7 +278,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
 						SNew(SButton).OnClicked(this, &SWidgetBuilderPanel::OnAddClicked)
-						.ToolTipText(LOCTEXT("AddTip", "WB.Add — 고른 위젯 안(패널이면) 또는 그 옆에 넣는다."))
+						.ToolTipText(FForgeLang::Text(TEXT("WB.Add — 고른 위젯 안(패널이면) 또는 그 옆에 넣는다.")))
 						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("Add", "+")).Margin(FMargin(6.f, 2.f)) ]
 					]
 				]
@@ -288,25 +289,25 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 					+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 3.f, 0.f)
 					[
 						SNew(SButton).OnClicked(this, &SWidgetBuilderPanel::OnRemoveClicked)
-						.ToolTipText(LOCTEXT("RemoveTip", "WB.Remove — 고른 위젯과 그 아래를 지운다."))
-						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("Remove", "지우기")).Margin(FMargin(5.f, 2.f)) ]
+						.ToolTipText(FForgeLang::Text(TEXT("WB.Remove — 고른 위젯과 그 아래를 지운다.")))
+						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(FForgeLang::Text(TEXT("지우기"))).Margin(FMargin(5.f, 2.f)) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 3.f, 0.f)
 					[
 						SNew(SButton).OnClicked(this, &SWidgetBuilderPanel::OnWrapClicked)
-						.ToolTipText(LOCTEXT("WrapTip", "WB.Wrap — 고른 위젯을 위 칸에서 고른 종류로 감싼다(SizeBox · Border …)."))
-						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("Wrap", "감싸기")).Margin(FMargin(5.f, 2.f)) ]
+						.ToolTipText(FForgeLang::Text(TEXT("WB.Wrap — 고른 위젯을 위 칸에서 고른 종류로 감싼다(SizeBox · Border …).")))
+						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(FForgeLang::Text(TEXT("감싸기"))).Margin(FMargin(5.f, 2.f)) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth().Padding(0.f, 0.f, 3.f, 0.f)
 					[
 						SNew(SButton).OnClicked_Lambda([this]() { return OnMoveClicked(-1); })
-						.ToolTipText(LOCTEXT("UpTip", "같은 부모 안에서 한 칸 위로."))
+						.ToolTipText(FForgeLang::Text(TEXT("같은 부모 안에서 한 칸 위로.")))
 						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("Up", "▲")).Margin(FMargin(5.f, 2.f)) ]
 					]
 					+ SHorizontalBox::Slot().AutoWidth()
 					[
 						SNew(SButton).OnClicked_Lambda([this]() { return OnMoveClicked(1); })
-						.ToolTipText(LOCTEXT("DownTip", "같은 부모 안에서 한 칸 아래로."))
+						.ToolTipText(FForgeLang::Text(TEXT("같은 부모 안에서 한 칸 아래로.")))
 						.Content()[ SNew(STextBlock).Font(BodyFont()).Text(LOCTEXT("Down", "▼")).Margin(FMargin(5.f, 2.f)) ]
 					]
 				]
@@ -334,7 +335,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 2.f)
 					[
-						SNew(STextBlock).Font(TitleFont()).Text(LOCTEXT("WidgetDetails", "위젯 속성"))
+						SNew(STextBlock).Font(TitleFont()).Text(FForgeLang::Text(TEXT("위젯 속성")))
 					]
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
@@ -347,7 +348,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 					+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 0.f, 0.f, 2.f)
 					[
 						SNew(STextBlock).Font(TitleFont())
-						.Text(LOCTEXT("SlotDetails", "칸(슬롯) 속성 — 앵커 · 위치 · 크기 · 정렬 · 여백"))
+						.Text(FForgeLang::Text(TEXT("칸(슬롯) 속성 — 앵커 · 위치 · 크기 · 정렬 · 여백")))
 					]
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
@@ -386,7 +387,7 @@ void SWidgetBuilderPanel::Construct(const FArguments& InArgs)
 						}
 					}
 				})
-				.ToolTipText(LOCTEXT("RawTip", "콘솔에 치는 것과 같다. `WB.`는 빼고 나머지만. 목록은 WB.Help."))
+				.ToolTipText(FForgeLang::Text(TEXT("콘솔에 치는 것과 같다. `WB.`는 빼고 나머지만. 목록은 WB.Help.")))
 			]
 		]
 
@@ -518,7 +519,7 @@ void SWidgetBuilderPanel::GetChildNodes(TSharedPtr<FWBTreeNode> Node, TArray<TSh
 TSharedRef<ITableRow> SWidgetBuilderPanel::MakeTreeRow(TSharedPtr<FWBTreeNode> Node, const TSharedRef<STableViewBase>& Owner)
 {
 	const UWidget* Widget = Node.IsValid() ? Node->Widget.Get() : nullptr;
-	const FText Name = Widget ? FText::FromString(Widget->GetName()) : LOCTEXT("Gone", "(없어짐)");
+	const FText Name = Widget ? FText::FromString(Widget->GetName()) : FForgeLang::Text(TEXT("(없어짐)"));
 	const FText Kind = Widget ? FText::FromString(Widget->GetClass()->GetName()) : FText::GetEmpty();
 	// C++ 부모가 받는 이름(`Is Variable`)은 눈에 띄어야 한다. 그 이름이 틀리면 기능이 안 이어진다.
 	const bool bBound = Widget && Widget->bIsVariable;
@@ -686,13 +687,13 @@ FText SWidgetBuilderPanel::GetTargetText() const
 {
 	const FString Target = WBApi::CurrentTargetName();
 	return Target.IsEmpty()
-		? LOCTEXT("NoTarget", "대상: 없음 — 왼쪽에서 고르세요")
-		: FText::Format(LOCTEXT("Target", "{0} 트리"), FText::FromString(Target));
+		? FForgeLang::Text(TEXT("대상: 없음 — 왼쪽에서 고르세요"))
+		: FText::Format(FForgeLang::Text(TEXT("{0} 트리")), FText::FromString(Target));
 }
 
 FText SWidgetBuilderPanel::GetLogText() const
 {
-	return Log.Num() > 0 ? FText::FromString(FString::Join(Log, TEXT("\n"))) : LOCTEXT("NoLog", "여기에 빌더가 하는 말이 적힌다.");
+	return Log.Num() > 0 ? FText::FromString(FString::Join(Log, TEXT("\n"))) : FForgeLang::Text(TEXT("여기에 빌더가 하는 말이 적힌다."));
 }
 
 #undef LOCTEXT_NAMESPACE

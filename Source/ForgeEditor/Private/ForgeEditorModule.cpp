@@ -1,6 +1,7 @@
 // Forge — 모듈: 창 등록 · 메뉴 · 부탁 파일.
 
 #include "ForgeOps.h"
+#include "ForgeLang.h"
 #include "ForgeSettings.h"
 #include "SForgeWorkbench.h"
 
@@ -21,6 +22,7 @@
 
 namespace
 {
+	// 탭 이름은 예전 그대로 — 바꾸면 저장된 에디터 배치에서 창이 빠진다. 보이는 이름만 Anvil
 	const FName ForgeTabName(TEXT("Forge"));
 
 	/** 부탁 파일을 도는 동안 로그를 모아 `Saved/Forge/request.log`로. 에디터를 띄운 쪽은 이 파일 하나만 보면 된다. */
@@ -125,11 +127,51 @@ namespace
 				}
 				TArray64<uint8> Png;
 				FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Colors, Png);
-				const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Forge"), Name + TEXT(".png"));
+				const FString Path = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Forge"), Name + TEXT(".png")));
 				FFileHelper::SaveArrayToFile(Png, *Path);
-				ForgeOps::Say(FString::Printf(TEXT("Forge.Shot: %s (%dx%d)"), *Path, Size.X, Size.Y));
+				// 로그에만 — 다음 사진에 이 줄이 찍히지 않게
+				UE_LOG(LogTemp, Display, TEXT("Forge.Shot: %s (%dx%d)"), *Path, Size.X, Size.Y);
 				return false;
 			}), 1.f);
+		}));
+
+	FAutoConsoleCommand ShowCommand(TEXT("Forge.Show"), TEXT("Forge.Show <level|bp|assets> <name|folder> — open the workbench on that spec, Blueprint or folder"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			FGlobalTabmanager::Get()->TryInvokeTab(FName(TEXT("Forge")));
+			if (Args.Num() < 2 || !SForgeWorkbench::Show(Args[0], Args[1]))
+			{
+				ForgeOps::Warn(TEXT("Forge.Show <level|bp|assets> <이름|폴더> — 못 찾음"));
+				return;
+			}
+			ForgeOps::Say(FString::Printf(TEXT("%s: %s"), *Args[0], *Args[1]));
+		}));
+
+	FAutoConsoleCommand ConsoleClearCommand(TEXT("Forge.ConsoleClear"), TEXT("Forge.ConsoleClear — clear the workbench console tab"),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			if (TSharedPtr<SForgeConsoleTab> Console = SForgeConsoleTab::Last.Pin())
+			{
+				Console->Clear();
+			}
+		}));
+
+	FAutoConsoleCommand ConsoleTabCommand(TEXT("Forge.ConsoleTab"), TEXT("Forge.ConsoleTab — press Tab in the console tab input (autocomplete)"),
+		FConsoleCommandDelegate::CreateLambda([]()
+		{
+			if (TSharedPtr<SForgeConsoleTab> Console = SForgeConsoleTab::Last.Pin())
+			{
+				Console->PressTab();
+			}
+		}));
+
+	FAutoConsoleCommand ConsoleInputCommand(TEXT("Forge.ConsoleInput"), TEXT("Forge.ConsoleInput <글> — 콘솔 탭 입력 칸에 글을 넣고 자동 완성 후보를 띄운다(사진용)"),
+		FConsoleCommandWithArgsDelegate::CreateLambda([](const TArray<FString>& Args)
+		{
+			if (TSharedPtr<SForgeConsoleTab> Console = SForgeConsoleTab::Last.Pin())
+			{
+				Console->PreviewInput(FString::Join(Args, TEXT(" ")));
+			}
 		}));
 
 	/**
@@ -168,7 +210,7 @@ namespace
 				}
 				TArray64<uint8> Png;
 				FImageUtils::PNGCompressImageArray(Size.X, Size.Y, Colors, Png);
-				const FString Path = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Forge"), Name + TEXT(".png"));
+				const FString Path = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Forge"), Name + TEXT(".png")));
 				FFileHelper::SaveArrayToFile(Png, *Path);
 				ForgeOps::Say(FString::Printf(TEXT("Forge.ShotWindow: %s (%dx%d, %s)"), *Path, Size.X, Size.Y, *Window->GetTitle().ToString()));
 				return false;
@@ -186,8 +228,8 @@ namespace
 		if (UToolMenu* Menu = UToolMenus::Get()->ExtendMenu(TEXT("LevelEditor.MainMenu.Tools")))
 		{
 			Menu->FindOrAddSection(TEXT("Programming")).AddMenuEntry(TEXT("Forge"),
-				LOCTEXT("MenuEntry", "Forge"),
-				LOCTEXT("MenuTip", "위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔을 한 창에서. 콘솔 명령 Forge.* 와 같은 코드를 쓴다."),
+				LOCTEXT("MenuEntry", "Anvil"),
+				FForgeLang::Text(TEXT("위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔을 한 창에서. 콘솔 명령 Forge.* 와 같은 코드를 쓴다(예전 이름 Forge — 명령 이름은 그대로).")),
 				FSlateIcon(),
 				FUIAction(FExecuteAction::CreateLambda([]() { FGlobalTabmanager::Get()->TryInvokeTab(ForgeTabName); })));
 		}
@@ -201,8 +243,8 @@ public:
 	{
 		ForgeOps::Register();
 		FGlobalTabmanager::Get()->RegisterNomadTabSpawner(ForgeTabName, FOnSpawnTab::CreateStatic(&SpawnForgeTab))
-			.SetDisplayName(LOCTEXT("TabTitle", "Forge"))
-			.SetTooltipText(LOCTEXT("TabTip", "위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔"))
+			.SetDisplayName(LOCTEXT("TabTitle", "Anvil"))
+			.SetTooltipText(FForgeLang::Text(TEXT("위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔")))
 			.SetGroup(WorkspaceMenu::GetMenuStructure().GetToolsCategory());
 		UToolMenus::RegisterStartupCallback(FSimpleMulticastDelegate::FDelegate::CreateStatic(&RegisterMenu));
 		StartRequestRunner();

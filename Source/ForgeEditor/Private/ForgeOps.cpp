@@ -1,4 +1,5 @@
 #include "ForgeOps.h"
+#include "ForgeLang.h"
 
 #include "ForgeBalance.h"
 #include "ForgeOverrideTable.h"
@@ -400,6 +401,8 @@ namespace
 	const FCommandHelp CommandTable[] = {
 		{ TEXT("Help"), TEXT("[명령] — 명령 목록 / 한 명령의 쓰는 법") },
 		{ TEXT("Run"), TEXT("<파일> — 명령 파일을 차례로(한 줄 한 명령, `wait 초`, `#` 주석)") },
+		{ TEXT("Lang"), TEXT("<en|ko|auto|reload> — 창 · 메시지 언어(auto = 에디터 언어). 열린 창은 다시 열면 바뀐다") },
+		{ TEXT("Batch"), TEXT("<명령> | <명령> | … — 한 줄에 여러 명령을 차례로(`wait 초`도 된다)") },
 		{ TEXT("Asset.List"), TEXT("<폴더> [클래스] — 에셋 목록(하위 폴더 포함)") },
 		{ TEXT("Asset.Find"), TEXT("<이름 일부> — /Game 전체에서 이름으로") },
 		{ TEXT("Asset.Create"), TEXT("<클래스> <경로> — 팩토리로 새 에셋(머티리얼 · 데이터 에셋 · 사운드 큐 …)") },
@@ -408,6 +411,7 @@ namespace
 		{ TEXT("Asset.Delete"), TEXT("<경로> [force] — 참조가 있으면 거절(force면 강제)") },
 		{ TEXT("Asset.Get"), TEXT("<경로> [속성 경로|거르기] — 속성 읽기(블루프린트면 클래스 기본값)") },
 		{ TEXT("Asset.Set"), TEXT("<경로> <속성 경로> <값> — 속성 쓰기. 벡터는 `1, 2, 3`") },
+		{ TEXT("Asset.SetAll"), TEXT("<폴더> <클래스> <속성 경로> <값> [dry] — 폴더(하위 포함)의 그 클래스 에셋 전부에 같은 값(dry = 바뀔 것만 보기)") },
 		{ TEXT("Asset.Save"), TEXT("<경로|dirty> — 저장 / 더러운 것 전부") },
 		{ TEXT("Asset.Refs"), TEXT("<경로> — 이것을 쓰는 것 · 이것이 쓰는 것") },
 		{ TEXT("Asset.Open"), TEXT("<경로> — 에디터로 연다") },
@@ -453,14 +457,16 @@ namespace ForgeOps
 		return Event;
 	}
 
-	void Say(const FString& Message)
+	void Say(const FString& InMessage)
 	{
+		const FString Message = FForgeLang::Tr(InMessage);
 		UE_LOG(LogForge, Display, TEXT("%s"), *Message);
 		OnLog().Broadcast(Message, false);
 	}
 
-	void Warn(const FString& Message)
+	void Warn(const FString& InMessage)
 	{
+		const FString Message = FForgeLang::Tr(InMessage);
 		UE_LOG(LogForge, Warning, TEXT("%s"), *Message);
 		OnLog().Broadcast(Message, true);
 	}
@@ -637,7 +643,7 @@ namespace ForgeOps
 			OutError = TEXT("입력 핀이 아니거나 이미 이어져 있다(이어진 핀은 기본값을 안 쓴다)");
 			return false;
 		}
-		const FScopedTransaction Transaction(LOCTEXT("SetPin", "Forge: 핀 기본값"));
+		const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 핀 기본값")));
 		Pin->Modify();
 		const FName Category = Pin->PinType.PinCategory;
 		if (Category == UEdGraphSchema_K2::PC_Object || Category == UEdGraphSchema_K2::PC_Class || Category == UEdGraphSchema_K2::PC_Interface
@@ -719,7 +725,7 @@ namespace ForgeOps
 			{
 				if (Command.Equals(Help.Name, ESearchCase::IgnoreCase))
 				{
-					Warn(FString::Printf(TEXT("Forge.%s %s"), Help.Name, Help.Usage));
+					Warn(FString::Printf(TEXT("Forge.%s %s"), Help.Name, *FForgeLang::Tr(Help.Usage)));
 				}
 			}
 			return false;
@@ -734,7 +740,7 @@ namespace ForgeOps
 			{
 				if (Args.Num() == 0 || FString(Help.Name).Contains(Args[0]))
 				{
-					Say(FString::Printf(TEXT("Forge.%-16s %s"), Help.Name, Help.Usage));
+					Say(FString::Printf(TEXT("Forge.%-16s %s"), Help.Name, *FForgeLang::Tr(Help.Usage)));
 				}
 			}
 			if (Args.Num() == 0)
@@ -759,6 +765,30 @@ namespace ForgeOps
 				Warn(FString::Printf(TEXT("못 읽음: %s"), *Path));
 				return;
 			}
+			RunScriptLines(Lines);
+		}
+		else if (Command == TEXT("Lang"))
+		{
+			if (Args.Num() > 0 && Args[0].Equals(TEXT("reload"), ESearchCase::IgnoreCase))
+			{
+				FForgeLang::Reload();
+			}
+			else if (Args.Num() > 0)
+			{
+				FForgeLang::SetLanguage(Args[0]);
+			}
+			Say(FString::Printf(TEXT("Language: %s (%s) — reopen the Anvil window to refresh labels"), *FForgeLang::GetLanguageSetting(),
+				FForgeLang::IsEnglish() ? TEXT("English") : TEXT("한국어")));
+		}
+		else if (Command == TEXT("Batch"))
+		{
+			if (!Need(1))
+			{
+				return;
+			}
+			// 콘솔 · 부탁 파일 한 줄에 몇 단계를 묶으려고. 구분은 `|` — `;`는 RunLine이 주석으로 읽고, `,`는 값(벡터) 안에 든다.
+			TArray<FString> Lines;
+			JoinFrom(Args, 0).ParseIntoArray(Lines, TEXT("|"), true);
 			RunScriptLines(Lines);
 		}
 		// ------------------------------------------------------------------ 에셋
@@ -929,7 +959,7 @@ namespace ForgeOps
 			}
 			if (bSet)
 			{
-				const FScopedTransaction Transaction(LOCTEXT("AssetSet", "Forge: 속성"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 속성")));
 				FString Error;
 				if (!SetProperty(Target, Args[1], JoinFrom(Args, 2), Error))
 				{
@@ -953,6 +983,86 @@ namespace ForgeOps
 				return;
 			}
 			DumpProperties(Target, Args.Num() > 1 ? Args[1] : FString(), false);
+		}
+		else if (Command == TEXT("Asset.SetAll"))
+		{
+			if (!Need(4))
+			{
+				return;
+			}
+			// 여러 에셋에 같은 값 — 예전에는 Asset.Set을 에셋마다 한 줄씩 적은 명령 파일을 만들었다. 값을 바꿀 에셋만 고치고, 저장은 끝에 한 번에.
+			const bool bDry = Args.Last().Equals(TEXT("dry"), ESearchCase::IgnoreCase);
+			const int32 ValueEnd = bDry ? Args.Num() - 1 : Args.Num();
+			FString NewValue;
+			for (int32 i = 3; i < ValueEnd; ++i)
+			{
+				NewValue += (i > 3 ? TEXT(" ") : TEXT("")) + Args[i];
+			}
+			TArray<FAssetData> Assets;
+			Registry.GetAssetsByPath(FName(*Args[0]), Assets, true);
+			const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 속성 한꺼번에")));
+			TArray<UPackage*> Changed;
+			int32 Matched = 0, Same = 0, Failed = 0;
+			for (const FAssetData& Data : Assets)
+			{
+				if (!Data.AssetClassPath.GetAssetName().ToString().Contains(Args[1]))
+				{
+					continue;
+				}
+				++Matched;
+				UObject* Asset = Data.GetAsset();
+				UObject* Target = EditTargetOf(Asset);
+				FString Before;
+				if (!Target || !GetProperty(Target, Args[2], Before))
+				{
+					++Failed;
+					continue;
+				}
+				if (bDry)
+				{
+					// 숫자는 적힌 꼴이 달라도(0.800000 · 0.8) 같은 값이면 안 바뀌는 것으로
+					const bool bNumbers = Before.IsNumeric() && NewValue.IsNumeric();
+					if (Before == NewValue || (bNumbers && FMath::IsNearlyEqual(FCString::Atod(*Before), FCString::Atod(*NewValue))))
+					{
+						++Same;
+						continue;
+					}
+					Say(FString::Printf(TEXT("  %s: %s → %s"), *Data.AssetName.ToString(), *Clip(Before), *NewValue));
+					continue;
+				}
+				FString Error;
+				if (!SetProperty(Target, Args[2], NewValue, Error))
+				{
+					Warn(FString::Printf(TEXT("  %s: %s"), *Data.AssetName.ToString(), *Error));
+					++Failed;
+					continue;
+				}
+				FString After;
+				GetProperty(Target, Args[2], After);
+				if (After == Before)
+				{
+					++Same;
+					continue;
+				}
+				if (UBlueprint* Blueprint = Cast<UBlueprint>(Asset))
+				{
+					FBlueprintEditorUtils::MarkBlueprintAsModified(Blueprint);
+				}
+				Changed.Add(Asset->GetOutermost());
+			}
+			if (!bDry && Changed.Num() > 0)
+			{
+				UEditorLoadingAndSavingUtils::SavePackages(Changed, false);
+			}
+			// 두 줄로 나눠 적는다 — 낱말을 `%s`로 끼우면 영어 표의 틀이 그 낱말 속 띄어쓰기에서 잘렸다
+			if (bDry)
+			{
+				Say(FString::Printf(TEXT("미리보기: 맞는 에셋 %d · 바뀔 것 %d · 이미 같음 %d · 속성 없음/실패 %d"), Matched, Matched - Failed - Same, Same, Failed));
+			}
+			else
+			{
+				Say(FString::Printf(TEXT("한꺼번에: 맞는 에셋 %d · 바꿔 저장 %d · 이미 같음 %d · 속성 없음/실패 %d"), Matched, Changed.Num(), Same, Failed));
+			}
 		}
 		else if (Command == TEXT("Asset.Save"))
 		{
@@ -1070,7 +1180,7 @@ namespace ForgeOps
 				{
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("BPSet", "Forge: 클래스 기본값"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 클래스 기본값")));
 				FString Error;
 				if (!SetProperty(Defaults, Args[1], JoinFrom(Args, 2), Error))
 				{
@@ -1321,7 +1431,7 @@ namespace ForgeOps
 					Warn(FString::Printf(TEXT("그래프(%s) 또는 함수(%s)를 못 찾았다"), *Args[1], *Args[2]));
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("AddCall", "Forge: 함수 노드"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 함수 노드")));
 				Graph->Modify();
 				FGraphNodeCreator<UK2Node_CallFunction> Creator(*Graph);
 				UK2Node_CallFunction* Node = Creator.CreateNode();
@@ -1344,7 +1454,7 @@ namespace ForgeOps
 					Warn(TEXT("이벤트 그래프가 없다"));
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("AddEvent", "Forge: 커스텀 이벤트"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 커스텀 이벤트")));
 				Graph->Modify();
 				FGraphNodeCreator<UK2Node_CustomEvent> Creator(*Graph);
 				UK2Node_CustomEvent* Node = Creator.CreateNode();
@@ -1366,7 +1476,7 @@ namespace ForgeOps
 				{
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("Link", "Forge: 연결"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 연결")));
 				if (bLink)
 				{
 					if (!K2->TryCreateConnection(A, B))
@@ -1394,7 +1504,7 @@ namespace ForgeOps
 					Warn(TEXT("노드가 없거나 지울 수 없는 노드다"));
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("DeleteNode", "Forge: 노드 지우기"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 노드 지우기")));
 				const FString Title = Node->GetNodeTitle(ENodeTitleType::ListView).ToString();
 				FBlueprintEditorUtils::RemoveNode(Blueprint, Node, true);
 				TouchBlueprint(Blueprint, true);
@@ -1503,7 +1613,7 @@ namespace ForgeOps
 				{
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("ActorSet", "Forge: 액터 속성"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 액터 속성")));
 				FString Error;
 				if (!SetProperty(Actor, Args[1], JoinFrom(Args, 2), Error))
 				{
@@ -1521,7 +1631,7 @@ namespace ForgeOps
 				{
 					return;
 				}
-				const FScopedTransaction Transaction(LOCTEXT("ActorMove", "Forge: 액터 옮기기"));
+				const FScopedTransaction Transaction(FForgeLang::Text(TEXT("Forge: 액터 옮기기")));
 				Actor->Modify();
 				Actor->SetActorLocation(FVector(FCString::Atod(*Args[1]), FCString::Atod(*Args[2]), FCString::Atod(*Args[3])));
 				if (Args.Num() > 4)
@@ -1648,7 +1758,11 @@ namespace ForgeOps
 				Command = TEXT("py ") + Abs + Line.Mid(Line.Find(Parts[1]) + Parts[1].Len());
 			}
 		}
-		Say(TEXT("> ") + Command);
+		// 창을 찍고 꾸미는 명령은 메아리를 안 남긴다 — 찍은 사진에 그 명령 줄이 들어갔다
+		if (!Command.StartsWith(TEXT("Forge.Shot")) && !Command.StartsWith(TEXT("Forge.Console")) && !Command.StartsWith(TEXT("Forge.Show")))
+		{
+			Say(TEXT("> ") + Command);
+		}
 		GEngine->Exec(EditorWorld(), *Command);
 	}
 
@@ -1674,7 +1788,8 @@ namespace ForgeOps
 			if (Line.StartsWith(TEXT("wait "), ESearchCase::IgnoreCase))
 			{
 				const double Seconds = FCString::Atod(*Line.Mid(5));
-				Say(FString::Printf(TEXT("… %.1f초 기다린다"), Seconds));
+				// 로그에만 — 창(콘솔 탭 · 아래 줄)에 남기면 사진마다 "기다린다"가 찍혔다
+				UE_LOG(LogForge, Display, TEXT("%s"), *FForgeLang::Tr(FString::Printf(TEXT("… %.1f초 기다린다"), Seconds)));
 				FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([Script](float)
 				{
 					StepScript(Script);
@@ -1713,7 +1828,7 @@ namespace ForgeOps
 		for (const FCommandHelp& Help : CommandTable)
 		{
 			const FString Command(Help.Name);
-			Registered.Add(IConsoleManager::Get().RegisterConsoleCommand(*(TEXT("Forge.") + Command), Help.Usage,
+			Registered.Add(IConsoleManager::Get().RegisterConsoleCommand(*(TEXT("Forge.") + Command), *FForgeLang::Tr(Help.Usage),
 				FConsoleCommandWithArgsDelegate::CreateLambda([Command](const TArray<FString>& Args) { Run(Command, Args); }), ECVF_Default));
 		}
 	}

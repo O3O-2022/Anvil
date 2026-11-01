@@ -1,4 +1,4 @@
-// Forge — 작업대 창(도구 ▸ Forge).
+// Anvil(예전 이름 Forge) — 작업대 창(도구 ▸ Anvil).
 
 #pragma once
 
@@ -35,6 +35,12 @@ public:
 
 	void SetTab(int32 InTab) { Tab = InTab; }
 
+	/**
+	 * `Forge.Show <level|bp|assets> <이름|폴더>` — 탭을 그 스펙 · 블루프린트 · 폴더로 옮긴다. 콘솔에서 찾은 것을 창으로 바로 열려고
+	 * (예전에는 탭을 눌러 목록을 다시 훑었다), 그리고 README 사진을 사람 없이 찍으려고.
+	 */
+	static bool Show(const FString& Where, const FString& What);
+
 	/** 마지막으로 연 작업대 — `Forge.Shot`이 탭을 바꾸고 찍는 데 쓴다. */
 	static TWeakPtr<SForgeWorkbench> Last;
 
@@ -52,6 +58,9 @@ public:
 	SLATE_BEGIN_ARGS(SForgeLevelTab) {}
 	SLATE_END_ARGS()
 	void Construct(const FArguments& InArgs);
+	/** 목록에서 그 스펙을 골라 보고서 · 그림을 띄운다 */
+	bool Pick(const FString& Name);
+	static TWeakPtr<SForgeLevelTab> Last;
 
 private:
 	void RefreshSpecs();
@@ -96,6 +105,8 @@ public:
 	SLATE_BEGIN_ARGS(SForgeBlueprintTab) {}
 	SLATE_END_ARGS()
 	void Construct(const FArguments& InArgs);
+	void Open(const FString& Name) { OpenBlueprint(Name); }
+	static TWeakPtr<SForgeBlueprintTab> Last;
 
 	struct FNodeItem
 	{
@@ -131,6 +142,8 @@ public:
 	SLATE_BEGIN_ARGS(SForgeAssetTab) {}
 	SLATE_END_ARGS()
 	void Construct(const FArguments& InArgs);
+	void ShowFolder(const FString& InFolder) { Folder = InFolder; Refresh(); }
+	static TWeakPtr<SForgeAssetTab> Last;
 
 private:
 	void Refresh();
@@ -163,8 +176,31 @@ public:
 
 	void AddLine(const FString& Text, bool bWarning);
 
+	/** 입력 칸에 글을 넣고 후보를 띄운다 — `Forge.ConsoleInput`(README 사진 · 움짤을 사람 없이 찍으려고) */
+	void PreviewInput(const FString& Text);
+	void Clear() { Lines.Reset(); RefreshShown(); }
+	/** Tab을 누른 것과 같다(`Forge.ConsoleTab` — 움짤용) */
+	void PressTab() { OnInputKey(FGeometry(), FKeyEvent(EKeys::Tab, FModifierKeysState(), 0, false, 0, 0)); }
+
+	static TWeakPtr<SForgeConsoleTab> Last;
+
 private:
+	FReply OnInputKey(const FGeometry& Geometry, const FKeyEvent& Key);
+	void RefreshShown();
+	void UpdateSuggest(const FString& Text);
+	void Submit(const FString& Text);
+
 	TArray<TSharedPtr<FLine>> Lines;
+	/** 거르기에 맞는 줄만 — 목록이 보는 것 */
+	TArray<TSharedPtr<FLine>> Shown;
+	FString Filter;
+	/** 위 · 아래 화살표가 가리키는 기록 칸(INDEX_NONE = 새 줄) */
+	int32 HistoryCursor = INDEX_NONE;
+	/** 친 앞머리로 시작하는 명령 — Tab이 차례로 넣는다 */
+	TArray<FString> Matches;
+	int32 MatchCursor = INDEX_NONE;
+	FString MatchPrefix;
+	bool bCompleting = false;
 	TSharedPtr<SListView<TSharedPtr<FLine>>> LineList;
 	TSharedPtr<SEditableTextBox> Input;
 	TArray<FString> History;

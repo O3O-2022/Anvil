@@ -1,14 +1,19 @@
 <div align="center">
 
-# Forge
+<img src="Docs/images/anvil_banner.png" width="820" alt="Anvil — 글자와 명령으로 언리얼 게임을 짓는다">
+
+# Anvil
 
 **글자와 명령으로 언리얼 게임을 짓는다.**
-에디터 플러그인 하나 — 배치 명세로 위젯 · 글자 명세로 레벨(게임플레이 검사까지) · 텍스트 수치표 · 엔진 조작(애셋 · 블루프린트 기본값과 **노드**
-· 액터). 전부 콘솔 명령이고, 사람 없이 에디터를 부리는 부탁 파일, 탭 달린 작업대 창이 있다.
+에디터 플러그인 하나: 배치 명세로 위젯, 글자 명세로 레벨(게임플레이 검사까지), 텍스트 수치표, 엔진 조작(애셋 · 블루프린트 기본값과 **노드** · 액터).
+전부 콘솔 명령이고, 사람 없이 에디터를 부리는 부탁 파일과 탭 달린 작업대 창이 있다.
 
 UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
 
-<img src="Docs/images/forge_balance.png" width="720" alt="Forge 작업대 — 무기 수치 탭">
+[![Discord](https://img.shields.io/badge/Discord-참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/PTPV93Zd59)
+[![Ko-fi](https://img.shields.io/badge/Ko--fi-후원-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
+
+<img src="Docs/images/anvil_tabs.gif" width="820" alt="Anvil 작업대 — 여섯 탭">
 
 </div>
 
@@ -16,49 +21,161 @@ UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
 
 ## 왜
 
-에디터 작업은 클릭이다. 클릭은 리뷰도 diff도 다음 브랜치에서 되풀이도 안 되고 — AI 에이전트가 할 수도 없다. Forge는 에디터를 **원본이 글자인 명령**으로 바꾼다.
+에디터 작업은 클릭이다. 클릭은 리뷰도 diff도 안 되고, 다음 브랜치에서 되풀이할 수도, AI 에이전트가 할 수도 없다. Anvil은 에디터를 **원본이 글자인 명령**으로 바꾼다.
 
-- **원본은 글자 파일**(`Config/UI/*.layout` · `Config/Levels/*.lvl` · `Config/Balance/*.ini`) — 한 줄 고치고 다시 짓는다. 커밋 · 리뷰가 된다
-- **모든 일은 함수 하나**를 세 길로 — 콘솔 명령 · 작업대 버튼 · 부탁 파일의 한 줄. 셋이 어긋날 수 없다
-- **사람 없이** — 부탁 파일에 명령을 적고 에디터를 띄우고 로그를 읽는다. CI · 스크립트 · AI(Claude Code 등)가 에디터를 부린다
-- **놓기가 아니라 검사** — 레벨 빌더는 맵이 *싸울 만한가*를 잰다: 시야선 · 걸어서 거리 · 엄폐 · 트인 곳 · 팀 공정성 — 그리고 그림으로
+- **원본은 글자 파일**(`Config/UI/*.layout` · `Config/Levels/*.lvl` · `Config/Balance/*.ini`). 한 줄 고치고 다시 짓는다. 커밋 · 리뷰가 된다
+- **모든 일은 함수 하나**를 세 길로 부른다: 콘솔 명령 · 작업대 버튼 · 부탁 파일의 한 줄. 셋이 어긋날 수 없다
+- **사람 없이**: 부탁 파일에 명령을 적고 에디터를 띄우고 로그를 읽는다. CI · 스크립트 · AI(Claude Code 등)가 에디터를 부린다
+- **놓기가 아니라 검사**: 레벨 빌더는 맵이 *싸울 만한가*를 잰다(시야선 · 걸어서 거리 · 엄폐 · 트인 곳 · 팀 공정성). 그리고 그림으로 보여 준다
+
+## 어느 프로젝트에서나
+
+Anvil은 게임을 모른다. 클래스는 리플렉션으로 찾고, 게임에 딸린 것은 전부 설정이다.
+
+| 만드는 것 | Anvil이 주는 것 | 정할 것 |
+| --- | --- | --- |
+| UMG 화면이 있는 모든 게임 | C++ 위젯 부모 + 글자 배치로 위젯 블루프린트 | 클래스 접두어 · 폴더 |
+| 슈터 · 아레나 · MOBA · 생존 · 협동 맵 | 글자로 블록아웃, 시야선 · 길 · 엄폐 · 공정성 검사 | 명세의 종류(`Base` · `Objective` · `Cover` · 직접 만든 것)마다 세울 액터 클래스 |
+| RPG 아이템 · 적 · 탈것 · 카드 · 강화 | 모든 블루프린트 × 고른 구조체 칸을 한 표로, 원본은 글자 | 기반 클래스 · 구조체 속성 · 칸 |
+| 무엇이든 | 에셋 · 블루프린트 그래프 · 액터 조작을 콘솔 · 스크립트 · AI 에이전트로 | 없음 |
+
+넷을 다 쓸 필요는 없다. 콘솔과 부탁 파일만 써도 된다.
+
+## 2.0에서 새로 생긴 것
+
+| | |
+| --- | --- |
+| **자동 완성** | 두 글자를 치고 **Tab**을 누르면 맞는 명령을 차례로 넣는다(`Forge.*` · `WB.*` · `LB.*`가 먼저, 다음이 엔진 명령) |
+| **명령 기록** | **↑ / ↓**로 전에 친 명령을 다시 부른다. 에디터를 껐다 켜도 남는다. **Esc**는 줄 비우기 |
+| **줄 거르기** | 검색 칸에 치는 대로 콘솔 출력을 거른다 |
+| **영어 · 한국어** | 에디터 언어를 따른다. `Forge.Lang en\|ko\|auto`로 바꾼다. 표는 `Resources/Lang/en.tsv`(다시 빌드 없이 고친다) |
+| **마지막 탭 기억** | 창을 다시 열면 마지막에 쓴 탭으로 |
+| **`Forge.Show`** | `Forge.Show level Crossroads` · `bp BP_Rifle` · `assets /Game/UI`. 콘솔에서 찾은 것을 그 탭으로 바로 연다 |
+| **`Forge.Asset.SetAll`** | 폴더 안 한 클래스의 에셋 전부에 같은 속성 값. `dry`를 붙이면 바뀔 것만 본다. 저장은 끝에 한 번, 되돌리기도 한 번 |
+| **`Forge.Batch`** | 한 줄에 여러 명령: `Forge.Batch A \| B \| wait 2 \| C`. 콘솔이나 에디터의 `-ExecCmds`에서 |
+
+<img src="Docs/images/anvil_console.gif" width="820" alt="콘솔: Tab 자동 완성, 다음에 한꺼번에 바꾸기 미리보기">
 
 ## 모듈
 
 | 모듈 | 종류 | 하는 일 | 명령 |
 | --- | --- | --- | --- |
-| **WidgetBuilderEditor** | 에디터 | C++ 부모로 위젯 블루프린트: `BindWidget`을 찾아 같은 위젯을 넣고, 버튼 이벤트를 잇고, `.layout` 명세로 배치 · 가독성 검사 · 사진 | `WB.*` |
+| **WidgetBuilderEditor** | 에디터 | C++ 부모로 위젯 블루프린트를 만든다: `BindWidget`을 찾아 같은 위젯을 넣고, 버튼 이벤트를 잇고, `.layout` 명세로 배치 · 가독성 검사 · 사진 | `WB.*` |
 | **LevelBuilder** | 런타임 | 글자 레벨 명세 → 복제되는 블록아웃 → 게임플레이 분석 + 위에서 본 열지도 | `LB.*` · `?Level=` |
-| **ForgeData** | 런타임 | 텍스트 덮어쓰기 표 — 클래스 절 × 구조체 멤버 경로. 런타임에 적용, 주석 · 순서를 지키며 고침 | — |
-| **ForgeEditor** | 에디터 | 엔진 조작 · 작업대 창(도구 ▸ Forge) · 부탁 파일 | `Forge.*` |
+| **ForgeData** | 런타임 | 텍스트 덮어쓰기 표: 클래스 이름으로 나눈 절 × 구조체 멤버 경로. 런타임에 얹고, 주석 · 차례를 지키며 고친다 | — |
+| **ForgeEditor** | 에디터 | 엔진 조작, 작업대 창(도구 ▸ Anvil), 부탁 파일 실행기 | `Forge.*` |
 
-위젯 · 레벨 명세의 모양과 명령 표는 [README.md](README.md)와 같다.
+> 비공개였을 때 이름이 **Forge**였다. 모듈 이름과 `Forge.*` 명령은 그대로 둔다. 쓰던 프로젝트 · 스크립트 · 부탁 파일이 그대로 돈다.
 
-<img src="Docs/images/level_check_map.png" width="560" alt="레벨 검사 — 시야선 열지도와 동선">
+### 명세로 위젯
 
-## 사람 없이 — 부탁 파일
-
-`Saved/ForgeRequest.txt`를 적고 에디터를 `-unattended -nosplash -nopause`로 띄우면, 다 뜬 뒤 한 줄씩 치고 `Saved/Forge/request.log`에 남기고 닫는다.
-
-```bash
-python Plugins/Forge/Tools/forge.py env        # 엔진 · 프로젝트 찾기(경로를 적지 않는다)
-python Plugins/Forge/Tools/forge.py build      # 에디터 빌드 — 오류 · 경고만
-python Plugins/Forge/Tools/forge.py run "Forge.BP.Nodes BP_Rifle * Reload" "Forge.BP.Compile BP_Rifle"
-python Plugins/Forge/Tools/forge.py py Content/Python/make_things.py 인자
+```
+Canvas
+  TitleText @TopCenter pos(0,70) align(0.5,0) style=Title center
+  MapList @LeftFill pos(60,180) size(520,0) …
 ```
 
-## Claude Code와 쓰기
+`WB.AutoAll <접두어>`는 그 접두어의 C++ 위젯 부모마다 위젯 블루프린트를 만들고, 묶인 위젯을 다 넣고, `Config/UI/<클래스>.layout`(들여쓰기 = 트리)대로 배치해 저장한다.
+`WB.ShotPie`는 진짜 PIE 화면을 1920×1080으로 찍는다.
 
-[`Claude/skills/forge`](Claude/skills/forge/SKILL.md)를 프로젝트의 `.claude/skills/`에 복사한다 — 어떤 명령이 무엇을 하는지, 에디터를 사람 없이 부리는 법, 함정
-(따옴표 · BOM · Live Coding이 빌드를 막음 · 끄면 안 되는 에디터)이 적혀 있다.
+<img src="Docs/images/widget_from_spec.png" width="640" alt="글자 명세로 배치한 위젯">
+
+### 명세로 레벨, 판정까지
+
+```
+Level Crossroads size(120,80) mirror=point walls(6)
+Base team=0 at(-54,-30) radius(4)
+Objective B at(0,0) radius(9)
+Cover high at(-14,-11) size(1.5,1.5)
+```
+
+`LB.Check <이름|all>`은 보고서와 지도를 낸다: 시야선 열지도 · 본진에서 거점까지 걷는 길 · 엄폐 · 드러난 땅 · 대칭과 공정성.
+`LB.Build`는 에디터에서나 런타임(`?Level=<이름>`)에 블록아웃을 세운다. 명세 글자만 복제되고, 손님 쪽이 같은 벽을 짓는다.
+
+<img src="Docs/images/anvil_tab1.png" width="820" alt="레벨 탭: 검사 보고서와 지도">
+
+### 글자로 된 수치표
+
+블루프린트 클래스 이름으로 나눈 텍스트 파일이 런타임에 구조체 값을 덮는다. 작업대는 블루프린트 × 칸을 한 표로 보여 주고, 고치면 주석을 지키며 파일에 적는다.
+내보낼 때는 `Balance.Bake`가 값을 블루프린트에 굽는다.
+
+<img src="Docs/images/anvil_tab2.png" width="820" alt="수치 탭">
+
+### 엔진 조작: `Forge.Help`
+
+| 묶음 | 명령 |
+| --- | --- |
+| 에셋 | `Asset.List <폴더> [클래스]` · `Find` · `Create <클래스> <경로>` · `Duplicate` · `Rename`(참조가 따라간다) · `Delete [force]` · `Get/Set <경로> <속성 경로> <값>` · **`SetAll <폴더> <클래스> <속성 경로> <값> [dry]`** · `Save` · `Refs` · `Open` |
+| 블루프린트 | `BP.Create <부모> <경로>` · `BP.Defaults` · `BP.Set <bp> Stats.Combat.Damage 30` · `BP.Vars` · `BP.AddVar` · `BP.Graphs` · `BP.Nodes <bp> [그래프\|*] [거르기]` · `BP.Pin <bp> <노드> <핀> <값>` · `BP.AddCall <bp> <그래프> <클래스.함수>` · `BP.AddEvent` · `BP.Link <bp> #3:then #5:execute` · `BP.Unlink` · `BP.DeleteNode` · `BP.Compile` · `BP.Save` · `BP.Open` |
+| 액터 · 레벨 | `Actor.List` · `Actor.Spawn <클래스\|bp> x y z [yaw] [이름표]` · `Actor.Delete` · `Actor.Get/Set <이름표> <속성 경로> <값>` · `Actor.Move` · `Actor.Select` · `Level.Open` · `Level.Save` |
+| 수치표 | `Balance.Show [bp]` · `Balance.Set <bp> <칸> <값>` · `Balance.Bake` · `Balance.Import` |
+| 그 밖 | `Run <파일>` · **`Batch <명령> \| <명령> …`** · **`Lang <en\|ko\|auto\|reload>`** · **`Show <level\|bp\|assets> <이름>`** · `Shot <탭> [이름]` · `ShotWindow [이름]` |
+
+쓰는 명령은 트랜잭션이라 Ctrl+Z가 된다. 노드는 `#번호`(`BP.Nodes`가 보여 준다)나 GUID 앞 8자로 가리킨다.
+
+<img src="Docs/images/anvil_tab3.png" width="820" alt="블루프린트 탭: 클래스 기본값 · 노드 · 핀">
+
+## 사람 없이: 부탁 파일
+
+`Saved/ForgeRequest.txt`를 적고 에디터를 `-unattended -nosplash -nopause`로 띄운다. 다 뜨면 줄을 차례로 돌리고, 결과를 모두
+`Saved/Forge/request.log`에 적고 닫는다(`stay` 줄이 있으면 안 닫는다).
+
+```
+wait 25                          ; 에셋 레지스트리가 다 훑을 때까지
+Forge.BP.Nodes BP_Rifle * Reload
+Forge.BP.Pin BP_Rifle #12 NewValue 30
+Forge.BP.Compile BP_Rifle
+Forge.BP.Save BP_Rifle
+Forge.Show bp BP_Rifle
+Forge.Shot 3 rifle_after         ; 작업대를 Saved/Forge/ 에 찍는다
+```
+
+함께 든 명령줄 도구(파이썬 표준 라이브러리만, 엔진 · 프로젝트를 스스로 찾는다):
+
+```bash
+python Plugins/Forge/Tools/forge.py env
+python Plugins/Forge/Tools/forge.py build
+python Plugins/Forge/Tools/forge.py run "Forge.Asset.List /Game/UI" "WB.AutoAll XY"
+python Plugins/Forge/Tools/forge.py py Content/Python/make_things.py arg1
+```
+
+## Claude Code와 함께
+
+[`Claude/skills/forge`](Claude/skills/forge/SKILL.md)를 프로젝트의 `.claude/skills/`에 베낀다. 어느 명령이 무엇을 하는지, 에디터를 사람 없이 띄우는 법,
+함정(따옴표 · BOM · 빌드를 막는 `Live Coding` · 닫으면 안 되는 에디터)을 에이전트에게 알려 준다.
 
 ## 설치
 
-1. 이 폴더를 `<프로젝트>/Plugins/Forge`로(또는 git 서브모듈)
-2. 프로젝트 파일을 다시 만들고 에디터 빌드(`forge.py build`)
-3. **프로젝트 설정 ▸ 플러그인 ▸ Widget Builder** — *Default Prefix*(C++ 클래스 접두어) · *Default Folder*. **▸ Forge** — 수치표 · 부탁 파일
-4. **도구 ▸ Forge**
+1. 이 폴더를 `<프로젝트>/Plugins/Forge`에 베낀다(그 자리에 git 서브모듈로 넣어도 된다)
+2. 프로젝트 파일을 다시 만들고 에디터 타깃을 빌드한다(`python Plugins/Forge/Tools/forge.py build`)
+3. **프로젝트 설정 ▸ 플러그인 ▸ Widget Builder**: *Default Prefix*(C++ 클래스 접두어) · *Default Folder*.
+   **프로젝트 설정 ▸ 플러그인 ▸ Forge**: 수치표 원본 · 부탁 파일
+4. **도구 ▸ Anvil**을 연다
+
+필요한 것: UE 5.5, Win64 에디터, `ProceduralMeshComponent`(플러그인이 켠다).
+
+## 설정
+
+```ini
+[/Script/WidgetBuilderEditor.WidgetBuilderSettings]
+DefaultPrefix=XY                 ; 이것으로 시작하는 C++ 위젯 부모
+DefaultFolder=/Game/UI/Widgets
++IconFolders=/Game/UI/Icons      ; 위젯 이름으로 아이콘을 찾는다(HealthIcon → T_Icon_Health)
+PreviewMap=/Game/Maps/Empty      ; WB.ShotPie 배경(비우면 지금 맵)
+
+[/Script/ForgeEditor.ForgeSettings]
+BalanceFile=Config/Balance/Overrides.ini
+BalanceBaseClass=/Script/MyGame.MyWeaponBase
+BalanceStructProperty=Stats
+RequestFile=Saved/ForgeRequest.txt
++ConsoleLogCategories=LogMyGame  ; 작업대 콘솔 탭에 보일 로그
+```
+
+## 함께하기
+
+- **Discord**: 질문 · 버그 · 만든 것 자랑 → https://discord.gg/PTPV93Zd59
+- **Ko-fi**: Anvil이 시간을 아껴 줬다면 → https://ko-fi.com/zip_yogurt
 
 ---
 
-<sub>지금은 비공개. **CombatBox**(UE 5.5 전쟁 샌드박스)를 만들며 나왔다. 공개 전에 라이선스를 정한다 — 그때까지 모든 권리 보유.</sub>
+<sub><b>CombatBox</b>(UE 5.5 샌드박스) 안에서 자라, 어느 프로젝트에서나 쓰게 떼어 냈다. [LICENSE](LICENSE) 참고.</sub>

@@ -1,4 +1,5 @@
 #include "SForgeWorkbench.h"
+#include "ForgeLang.h"
 #include "ForgeSettings.h"
 
 #include "ForgeBalance.h"
@@ -17,6 +18,7 @@
 #include "EdGraphSchema_K2.h"
 #include "Engine/Blueprint.h"
 #include "HAL/FileManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformProcess.h"
 #include "IDetailsView.h"
@@ -24,6 +26,7 @@
 #include "IImageWrapperModule.h"
 #include "Kismet2/BlueprintEditorUtils.h"
 #include "Kismet2/KismetEditorUtilities.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/MessageDialog.h"
 #include "Misc/Paths.h"
@@ -33,6 +36,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -48,7 +52,8 @@
 
 namespace
 {
-	FText T(const FString& S) { return FText::FromString(S); }
+	// 창 글자는 모두 여기를 지난다 — 영어 모드면 표(`Resources/Lang/en.tsv`)로 옮긴다
+	FText T(const FString& S) { return FForgeLang::Text(S); }
 
 	/** 버튼 한 줄에 여럿 — 창마다 같은 모양으로. */
 	TSharedRef<SWidget> Button(const FString& Label, const FString& Tip, TFunction<void()> OnClick)
@@ -107,10 +112,17 @@ void SForgeWorkbench::Construct(const FArguments& InArgs)
 		bLastWarning = bWarning;
 	});
 
-	static const TCHAR* Names[] = { TEXT("위젯"), TEXT("레벨"), TEXT("무기 수치"), TEXT("블루프린트"), TEXT("에셋"), TEXT("콘솔") };
+	static const TCHAR* Names[] = { TEXT("위젯"), TEXT("레벨"), TEXT("수치표"), TEXT("블루프린트"), TEXT("에셋"), TEXT("콘솔") };
+	// 창을 다시 열면 마지막 탭으로 — 늘 위젯 탭부터 열려 콘솔 · 수치 탭을 쓰는 사람은 매번 한 번 더 눌렀다.
+	GConfig->GetInt(TEXT("Anvil"), TEXT("Tab"), Tab, GEditorPerProjectIni);
+	Tab = FMath::Clamp(Tab, 0, (int32)UE_ARRAY_COUNT(Names) - 1);
 	TSharedRef<SSegmentedControl<int32>> Tabs = SNew(SSegmentedControl<int32>)
 		.Value_Lambda([this]() { return Tab; })
-		.OnValueChanged_Lambda([this](int32 Value) { Tab = Value; });
+		.OnValueChanged_Lambda([this](int32 Value)
+		{
+			Tab = Value;
+			GConfig->SetInt(TEXT("Anvil"), TEXT("Tab"), Tab, GEditorPerProjectIni);
+		});
 	for (int32 i = 0; i < UE_ARRAY_COUNT(Names); ++i)
 	{
 		Tabs->AddSlot(i).Text(T(Names[i]));
@@ -124,7 +136,7 @@ void SForgeWorkbench::Construct(const FArguments& InArgs)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 12.f, 0.f)
 			[
-				SNew(STextBlock).Text(LOCTEXT("Title", "FORGE")).Font(FAppStyle::GetFontStyle("HeadingExtraSmall"))
+				SNew(STextBlock).Text(LOCTEXT("Title", "ANVIL")).Font(FAppStyle::GetFontStyle("HeadingExtraSmall"))
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
@@ -155,6 +167,41 @@ void SForgeWorkbench::Construct(const FArguments& InArgs)
 	];
 }
 
+bool SForgeWorkbench::Show(const FString& Where, const FString& What)
+{
+	TSharedPtr<SForgeWorkbench> Bench = Last.Pin();
+	if (!Bench.IsValid())
+	{
+		return false;
+	}
+	if (Where.Equals(TEXT("level"), ESearchCase::IgnoreCase))
+	{
+		Bench->SetTab(1);
+		TSharedPtr<SForgeLevelTab> Level = SForgeLevelTab::Last.Pin();
+		return Level.IsValid() && Level->Pick(What);
+	}
+	if (Where.Equals(TEXT("bp"), ESearchCase::IgnoreCase))
+	{
+		Bench->SetTab(3);
+		if (TSharedPtr<SForgeBlueprintTab> Bp = SForgeBlueprintTab::Last.Pin())
+		{
+			Bp->Open(What);
+			return true;
+		}
+		return false;
+	}
+	if (Where.Equals(TEXT("assets"), ESearchCase::IgnoreCase))
+	{
+		Bench->SetTab(4);
+		if (TSharedPtr<SForgeAssetTab> Assets = SForgeAssetTab::Last.Pin())
+		{
+			Assets->ShowFolder(What);
+			return true;
+		}
+	}
+	return false;
+}
+
 SForgeWorkbench::~SForgeWorkbench()
 {
 	ForgeOps::OnLog().Remove(LogHandle);
@@ -162,8 +209,28 @@ SForgeWorkbench::~SForgeWorkbench()
 
 // ============================================================================ 레벨
 
+TWeakPtr<SForgeLevelTab> SForgeLevelTab::Last;
+TWeakPtr<SForgeBlueprintTab> SForgeBlueprintTab::Last;
+TWeakPtr<SForgeAssetTab> SForgeAssetTab::Last;
+
+bool SForgeLevelTab::Pick(const FString& Name)
+{
+	for (const TSharedPtr<FString>& Spec : Specs)
+	{
+		if (Spec.IsValid() && Spec->Equals(Name, ESearchCase::IgnoreCase))
+		{
+			SpecList->SetSelection(Spec);
+			SpecList->RequestScrollIntoView(Spec);
+			ShowSpec(*Spec);
+			return true;
+		}
+	}
+	return false;
+}
+
 void SForgeLevelTab::Construct(const FArguments& InArgs)
 {
+	Last = SharedThis(this);
 	ChildSlot
 	[
 		SNew(SSplitter)
@@ -229,7 +296,7 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 				SNew(SScrollBox)
 				+ SScrollBox::Slot()
 				[
-					SAssignNew(ReportText, STextBlock).AutoWrapText(true).Text(LOCTEXT("PickSpec", "왼쪽에서 스펙을 고르면 검사 보고서가 여기 뜬다."))
+					SAssignNew(ReportText, STextBlock).AutoWrapText(true).Text(FForgeLang::Text(TEXT("왼쪽에서 스펙을 고르면 검사 보고서가 여기 뜬다.")))
 				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.58f).Padding(6.f)
@@ -240,8 +307,8 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 					SNew(SSegmentedControl<int32>)
 					.Value_Lambda([this]() { return ImageKind; })
 					.OnValueChanged_Lambda([this](int32 Value) { ImageKind = Value; ShowSpec(Selected()); })
-					+ SSegmentedControl<int32>::Slot(0).Text(LOCTEXT("MapImg", "검사 그림"))
-					+ SSegmentedControl<int32>::Slot(1).Text(LOCTEXT("BotImg", "봇 시험 판"))
+					+ SSegmentedControl<int32>::Slot(0).Text(FForgeLang::Text(TEXT("검사 그림")))
+					+ SSegmentedControl<int32>::Slot(1).Text(FForgeLang::Text(TEXT("봇 시험 판")))
 				]
 				+ SVerticalBox::Slot().FillHeight(1.f).Padding(0.f, 6.f, 0.f, 0.f)
 				[
@@ -327,7 +394,14 @@ void SForgeLevelTab::ShowSpec(const FString& Name)
 	{
 		Text += TEXT("\n\n") + Bots;
 	}
-	ReportText->SetText(T(Text));
+	// 보고서는 줄마다 옮긴다 — 표의 틀이 한 줄씩이다(레벨 빌더는 한국어로 적는다)
+	TArray<FString> ReportLines;
+	Text.ParseIntoArrayLines(ReportLines, false);
+	for (FString& Line : ReportLines)
+	{
+		Line = FForgeLang::Tr(Line);
+	}
+	ReportText->SetText(FText::FromString(FString::Join(ReportLines, LINE_TERMINATOR)));
 	LoadImage(FPaths::Combine(Dir, Name + (ImageKind == 0 ? TEXT("_map.png") : TEXT("_bots.png"))));
 }
 
@@ -421,10 +495,10 @@ void SForgeBalanceTab::Construct(const FArguments& InArgs)
 			{
 				FPlatformProcess::LaunchFileInDefaultExternalApplication(*ForgeBalance::Table().GetAbsolutePath());
 			}) ]
-			+ SWrapBox::Slot() [ Button(TEXT("플레이 중 게임에 적용"), TEXT("설정의 다시 읽기 명령(예: CB.Balance reload)을 PIE에 친다"), []() { ForgeBalance::PushToPlaySession(); }) ]
+			+ SWrapBox::Slot() [ Button(TEXT("플레이 중 게임에 적용"), TEXT("설정의 다시 읽기 명령(예: MyGame.ReloadBalance)을 PIE에 친다"), []() { ForgeBalance::PushToPlaySession(); }) ]
 			+ SWrapBox::Slot() [ Button(TEXT("블루프린트에 굽기"), TEXT("표의 값을 블루프린트 기본값에 써 넣고 저장한다. 표는 그대로 정본"), [this]()
 			{
-				if (FMessageDialog::Open(EAppMsgType::YesNo, LOCTEXT("BakeAsk", "표에 적힌 값을 블루프린트 기본값에 써 넣고 저장합니다. 계속할까요?")) == EAppReturnType::Yes)
+				if (FMessageDialog::Open(EAppMsgType::YesNo, FForgeLang::Text(TEXT("표에 적힌 값을 블루프린트 기본값에 써 넣고 저장합니다. 계속할까요?"))) == EAppReturnType::Yes)
 				{
 					ForgeBalance::BakeIntoBlueprints();
 					Refresh();
@@ -454,7 +528,7 @@ void SForgeBalanceTab::Refresh()
 		Rows.Add(MakeShared<FForgeBalanceRow>(Row));
 	}
 	// 칸이 바뀔 수 있으므로 머리줄째 새로 만든다.
-	Header = SNew(SHeaderRow) + SHeaderRow::Column(TEXT("__Name")).DefaultLabel(LOCTEXT("Weapon", "블루프린트")).FillWidth(1.4f);
+	Header = SNew(SHeaderRow) + SHeaderRow::Column(TEXT("__Name")).DefaultLabel(FForgeLang::Text(TEXT("블루프린트"))).FillWidth(1.4f);
 	for (const FString& Column : Columns)
 	{
 		FString Short = Column;
@@ -477,6 +551,7 @@ TSharedRef<ITableRow> SForgeBalanceTab::MakeRow(TSharedPtr<FForgeBalanceRow> Row
 
 void SForgeBlueprintTab::Construct(const FArguments& InArgs)
 {
+	Last = SharedThis(this);
 	Details = MakeDetails();
 	Details->OnFinishedChangingProperties().AddLambda([this](const FPropertyChangedEvent&)
 	{
@@ -513,7 +588,7 @@ void SForgeBlueprintTab::Construct(const FArguments& InArgs)
 				SNew(SVerticalBox)
 				+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f, 6.f, 4.f)
 				[
-					SNew(STextBlock).Text(LOCTEXT("Defaults", "클래스 기본값 — 여기서 고친 값은 블루프린트에 저장된다")).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					SNew(STextBlock).Text(FForgeLang::Text(TEXT("클래스 기본값 — 여기서 고친 값은 블루프린트에 저장된다"))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				]
 				+ SVerticalBox::Slot().FillHeight(1.f) [ Details.ToSharedRef() ]
 			]
@@ -551,7 +626,7 @@ void SForgeBlueprintTab::Construct(const FArguments& InArgs)
 					SNew(SVerticalBox)
 					+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 4.f)
 					[
-						SNew(STextBlock).Text(LOCTEXT("Pins", "고른 노드의 입력 핀 — 값을 고치고 Enter면 컴파일까지")).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						SNew(STextBlock).Text(FForgeLang::Text(TEXT("고른 노드의 입력 핀 — 값을 고치고 Enter면 컴파일까지"))).ColorAndOpacity(FSlateColor::UseSubduedForeground())
 					]
 					+ SVerticalBox::Slot().FillHeight(1.f)
 					[
@@ -568,7 +643,7 @@ void SForgeBlueprintTab::Construct(const FArguments& InArgs)
 								+ SHorizontalBox::Slot().FillWidth(0.6f)
 								[
 									bLinked
-									? StaticCastSharedRef<SWidget>(SNew(STextBlock).Text(LOCTEXT("Linked", "(이어짐)")).ColorAndOpacity(FSlateColor::UseSubduedForeground()))
+									? StaticCastSharedRef<SWidget>(SNew(STextBlock).Text(FForgeLang::Text(TEXT("(이어짐)"))).ColorAndOpacity(FSlateColor::UseSubduedForeground()))
 									: StaticCastSharedRef<SWidget>(SNew(SEditableTextBox)
 										.Text(T(ForgeOps::PinDefaultText(Pin)))
 										.OnTextCommitted_Lambda([this, Pin](const FText& Text, ETextCommit::Type Commit)
@@ -647,6 +722,7 @@ void SForgeBlueprintTab::ShowPins(TSharedPtr<FNodeItem> Item)
 
 void SForgeAssetTab::Construct(const FArguments& InArgs)
 {
+	Last = SharedThis(this);
 	Details = MakeDetails();
 	ChildSlot
 	[
@@ -689,9 +765,9 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 				SAssignNew(AssetList, SListView<TSharedPtr<FAssetData>>)
 				.ListItemsSource(&Assets)
 				.HeaderRow(SNew(SHeaderRow)
-					+ SHeaderRow::Column(TEXT("Name")).DefaultLabel(LOCTEXT("Name", "이름")).FillWidth(0.45f)
-					+ SHeaderRow::Column(TEXT("Class")).DefaultLabel(LOCTEXT("Class", "종류")).FillWidth(0.25f)
-					+ SHeaderRow::Column(TEXT("Path")).DefaultLabel(LOCTEXT("Path", "폴더")).FillWidth(0.3f))
+					+ SHeaderRow::Column(TEXT("Name")).DefaultLabel(FForgeLang::Text(TEXT("이름"))).FillWidth(0.45f)
+					+ SHeaderRow::Column(TEXT("Class")).DefaultLabel(FForgeLang::Text(TEXT("종류"))).FillWidth(0.25f)
+					+ SHeaderRow::Column(TEXT("Path")).DefaultLabel(FForgeLang::Text(TEXT("폴더"))).FillWidth(0.3f))
 				.OnGenerateRow_Lambda([](TSharedPtr<FAssetData> Item, const TSharedRef<STableViewBase>& Owner)
 				{
 					return SNew(STableRow<TSharedPtr<FAssetData>>, Owner).Padding(FMargin(6.f, 1.f))
@@ -791,10 +867,21 @@ private:
 	bool bInside = false;
 };
 
+TWeakPtr<SForgeConsoleTab> SForgeConsoleTab::Last;
+
+void SForgeConsoleTab::PreviewInput(const FString& Text)
+{
+	Input->SetText(T(Text));
+	UpdateSuggest(Text);
+}
+
 void SForgeConsoleTab::Construct(const FArguments& InArgs)
 {
+	Last = SharedThis(this);
 	LogHandle = ForgeOps::OnLog().AddLambda([this](const FString& Message, bool bWarning) { AddLine(Message, bWarning); });
 	Capture = MakeUnique<FForgeLogCapture>(this);
+	// 친 명령은 에디터를 껐다 켜도 남는다 — 위 화살표로 어제 친 긴 BP.Nodes 줄을 다시 부른다.
+	GConfig->GetArray(TEXT("Anvil"), TEXT("History"), History, GEditorPerProjectIni);
 
 	ChildSlot
 	[
@@ -802,7 +889,7 @@ void SForgeConsoleTab::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().FillHeight(1.f).Padding(6.f)
 		[
 			SAssignNew(LineList, SListView<TSharedPtr<FLine>>)
-			.ListItemsSource(&Lines)
+			.ListItemsSource(&Shown)
 			.SelectionMode(ESelectionMode::Multi)
 			.OnGenerateRow_Lambda([](TSharedPtr<FLine> Line, const TSharedRef<STableViewBase>& Owner)
 			{
@@ -819,19 +906,27 @@ void SForgeConsoleTab::Construct(const FArguments& InArgs)
 			+ SHorizontalBox::Slot().FillWidth(1.f)
 			[
 				SAssignNew(Input, SEditableTextBox)
-				.HintText(LOCTEXT("Hint", "Forge.Help · WB.Help · LB.List · py 파일.py · 아무 콘솔 명령"))
+				.HintText(FForgeLang::Text(TEXT("Forge.Help · WB.Help · LB.List · py 파일.py · 아무 콘솔 명령  —  Tab 자동 완성 · ↑↓ 기록")))
 				.Font(FAppStyle::GetFontStyle("MonoFont"))
 				.ClearKeyboardFocusOnCommit(false)
+				.OnKeyDownHandler(this, &SForgeConsoleTab::OnInputKey)
+				.OnTextChanged_Lambda([this](const FText& Text) { UpdateSuggest(Text.ToString()); })
 				.OnTextCommitted_Lambda([this](const FText& Text, ETextCommit::Type Commit)
 				{
-					if (Commit != ETextCommit::OnEnter || Text.IsEmpty())
+					if (Commit == ETextCommit::OnEnter && !Text.IsEmpty())
 					{
-						return;
+						Submit(Text.ToString());
 					}
-					History.Add(Text.ToString());
-					ForgeOps::RunLine(Text.ToString());
-					Input->SetText(FText::GetEmpty());
 				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SBox).WidthOverride(160.f)
+				[
+					SNew(SSearchBox)
+					.HintText(FForgeLang::Text(TEXT("줄 거르기")))
+					.OnTextChanged_Lambda([this](const FText& Text) { Filter = Text.ToString(); RefreshShown(); })
+				]
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(4.f, 0.f, 0.f, 0.f) [ Button(TEXT("도움말"), TEXT(""), []() { ForgeOps::RunLine(TEXT("Forge.Help")); }) ]
 			+ SHorizontalBox::Slot().AutoWidth() [ Button(TEXT("복사"), TEXT("고른 줄(없으면 전부)을 클립보드로"), [this]()
@@ -848,9 +943,130 @@ void SForgeConsoleTab::Construct(const FArguments& InArgs)
 				}
 				FPlatformApplicationMisc::ClipboardCopy(*Text);
 			}) ]
-			+ SHorizontalBox::Slot().AutoWidth() [ Button(TEXT("비우기"), TEXT(""), [this]() { Lines.Reset(); LineList->RequestListRefresh(); }) ]
+			+ SHorizontalBox::Slot().AutoWidth() [ Button(TEXT("비우기"), TEXT(""), [this]() { Lines.Reset(); RefreshShown(); }) ]
+		]
+		// 친 앞머리로 시작하는 명령 — 무엇이 있는지 Help를 안 쳐도 보이게
+		+ SVerticalBox::Slot().AutoHeight().Padding(8.f, 0.f, 8.f, 6.f)
+		[
+			SNew(STextBlock)
+			.Font(FAppStyle::GetFontStyle("MonoFont"))
+			.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+			.Visibility_Lambda([this]() { return Matches.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed; })
+			.Text_Lambda([this]()
+			{
+				FString Text;
+				for (int32 i = 0; i < Matches.Num() && i < 12; ++i)
+				{
+					Text += (i == MatchCursor ? TEXT("[") + Matches[i] + TEXT("]") : Matches[i]) + TEXT("   ");
+				}
+				if (Matches.Num() > 12)
+				{
+					Text += FString::Printf(TEXT("… +%d"), Matches.Num() - 12);
+				}
+				return T(Text);
+			})
 		]
 	];
+}
+
+void SForgeConsoleTab::Submit(const FString& Text)
+{
+	History.Remove(Text);
+	History.Add(Text);
+	// 기록은 뒤쪽 200줄만 — 설정 파일이 끝없이 커지지 않게
+	if (History.Num() > 200)
+	{
+		History.RemoveAt(0, History.Num() - 200);
+	}
+	GConfig->SetArray(TEXT("Anvil"), TEXT("History"), History, GEditorPerProjectIni);
+	HistoryCursor = INDEX_NONE;
+	Matches.Reset();
+	ForgeOps::RunLine(Text);
+	Input->SetText(FText::GetEmpty());
+}
+
+void SForgeConsoleTab::UpdateSuggest(const FString& Text)
+{
+	// Tab이 글을 넣을 때도 이 함수가 불린다 — 그때 후보를 다시 짜면 다음 Tab이 둘째 후보로 못 간다.
+	if (bCompleting)
+	{
+		return;
+	}
+	MatchCursor = INDEX_NONE;
+	Matches.Reset();
+	MatchPrefix = Text.TrimStart();
+	// 이름을 다 치고 인자로 넘어가면 후보는 거둔다
+	if (MatchPrefix.Len() < 2 || MatchPrefix.Contains(TEXT(" ")))
+	{
+		return;
+	}
+	IConsoleManager::Get().ForEachConsoleObjectThatStartsWith(FConsoleObjectVisitor::CreateLambda([this](const TCHAR* Name, IConsoleObject*)
+	{
+		Matches.Add(Name);
+	}), *MatchPrefix);
+	// 자주 쓰는 작업대 명령이 엔진 변수보다 앞에
+	Matches.Sort([](const FString& A, const FString& B)
+	{
+		const bool bA = A.StartsWith(TEXT("Forge.")) || A.StartsWith(TEXT("WB.")) || A.StartsWith(TEXT("LB."));
+		const bool bB = B.StartsWith(TEXT("Forge.")) || B.StartsWith(TEXT("WB.")) || B.StartsWith(TEXT("LB."));
+		return bA != bB ? bA : A < B;
+	});
+}
+
+FReply SForgeConsoleTab::OnInputKey(const FGeometry& Geometry, const FKeyEvent& Key)
+{
+	auto Put = [this](const FString& Text)
+	{
+		TGuardValue<bool> Guard(bCompleting, true);
+		Input->SetText(T(Text));
+		// 끝으로 — 바로 이어 인자를 치게
+		Input->GoTo(ETextLocation::EndOfDocument);
+	};
+	if (Key.GetKey() == EKeys::Tab && Matches.Num() > 0)
+	{
+		MatchCursor = (MatchCursor + (Key.IsShiftDown() ? Matches.Num() - 1 : 1)) % Matches.Num();
+		Put(Matches[MatchCursor] + (Matches.Num() == 1 ? TEXT(" ") : TEXT("")));
+		return FReply::Handled();
+	}
+	if ((Key.GetKey() == EKeys::Up || Key.GetKey() == EKeys::Down) && History.Num() > 0)
+	{
+		if (Key.GetKey() == EKeys::Up)
+		{
+			HistoryCursor = HistoryCursor == INDEX_NONE ? History.Num() - 1 : FMath::Max(0, HistoryCursor - 1);
+		}
+		else if (HistoryCursor != INDEX_NONE)
+		{
+			HistoryCursor = HistoryCursor + 1 >= History.Num() ? INDEX_NONE : HistoryCursor + 1;
+		}
+		Matches.Reset();
+		Put(HistoryCursor == INDEX_NONE ? FString() : History[HistoryCursor]);
+		return FReply::Handled();
+	}
+	if (Key.GetKey() == EKeys::Escape && (Matches.Num() > 0 || !Input->GetText().IsEmpty()))
+	{
+		Matches.Reset();
+		HistoryCursor = INDEX_NONE;
+		Put(FString());
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
+void SForgeConsoleTab::RefreshShown()
+{
+	Shown.Reset();
+	for (const TSharedPtr<FLine>& Line : Lines)
+	{
+		if (Filter.IsEmpty() || Line->Text.Contains(Filter))
+		{
+			Shown.Add(Line);
+		}
+	}
+	if (LineList.IsValid())
+	{
+		LineList->RequestListRefresh();
+		LineList->ScrollToBottom();
+	}
 }
 
 SForgeConsoleTab::~SForgeConsoleTab()
@@ -866,6 +1082,12 @@ void SForgeConsoleTab::AddLine(const FString& Text, bool bWarning)
 	if (Lines.Num() > 3000)
 	{
 		Lines.RemoveAt(0, Lines.Num() - 3000);
+		RefreshShown();
+		return;
+	}
+	if (Filter.IsEmpty() || Text.Contains(Filter))
+	{
+		Shown.Add(Lines.Last());
 	}
 	if (LineList.IsValid())
 	{

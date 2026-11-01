@@ -398,7 +398,7 @@ namespace WB
 	 */
 	struct FWBTheme
 	{
-		FString Name = TEXT("Tarkov");
+		FString Name = TEXT("Tactical");
 		FLinearColor Primary   = FLinearColor(0.16f, 0.62f, 0.95f);   // 주 색(강조 · 확인 버튼)
 		FLinearColor Secondary = FLinearColor(0.35f, 0.40f, 0.48f);   // 보조(보통 버튼)
 		FLinearColor Background= FLinearColor(0.02f, 0.03f, 0.05f, 0.92f); // 창 바탕
@@ -422,12 +422,13 @@ namespace WB
 	bool BuiltInTheme(const FString& Name, FWBTheme& Out)
 	{
 		const FString Key = Name.ToLower();
-		if (Key == TEXT("tarkov") || Key == TEXT("raid") || Key.IsEmpty())
+		// 예전 이름 `Tarkov` · `raid`도 받는다 — 공개하며 다른 게임 이름을 테마 이름에서 뺐다(쓰던 프로젝트 설정 · 명령은 그대로 돈다)
+		if (Key == TEXT("tactical") || Key == TEXT("tarkov") || Key == TEXT("raid") || Key.IsEmpty())
 		{
-			// **타르코프풍.** 거의 검은 판 · 1픽셀 가는 테두리 · 각진 모서리 · 낮은 채도의 카키 강조.
+			// **전술풍.** 거의 검은 판 · 1픽셀 가는 테두리 · 각진 모서리 · 낮은 채도의 카키 강조.
 			// 정보가 빽빽해도 읽히는 이유는 **색을 아끼기** 때문이다 — 강조색은 정말 중요한 것에만 쓴다.
 			Out = FWBTheme();
-			Out.Name = TEXT("Tarkov");
+			Out.Name = TEXT("Tactical");
 			Out.Primary   = FLinearColor(0.75f, 0.64f, 0.42f);
 			Out.Secondary = FLinearColor(0.24f, 0.24f, 0.22f);
 			Out.Background= FLinearColor(0.055f, 0.055f, 0.05f, 0.94f);
@@ -5319,7 +5320,7 @@ namespace WB
 			FWBTheme Wanted;
 			if (!BuiltInTheme(ThemeName, Wanted))
 			{
-				Warn(FString::Printf(TEXT("'%s' 테마가 없다 — Tarkov · Field · SciFiDark · ModernLight 중에서."), *ThemeName));
+				Warn(FString::Printf(TEXT("'%s' 테마가 없다 — Tactical · Field · SciFiDark · ModernLight 중에서."), *ThemeName));
 				return;
 			}
 			GTheme = Wanted;
@@ -5383,7 +5384,7 @@ namespace WB
 		Say(TEXT("  WB.Check                            대상 하나만 검사"));
 		Say(TEXT("  WB.RelayoutAll [접두어]           **배치 규칙이 바뀐 뒤 한 번.** 이미 있는 위젯 블루프린트의 틀만 새로 짠다(위젯 · 디자이너가 넣은 것은 그대로 옮겨 담는다) + 빠진 위젯 채우기 · 연결 · 저장"));
 		Say(TEXT("  WB.Relayout                         대상 하나만 다시 짜기"));
-		Say(TEXT("  WB.ApplyTheme [테마] [접두어]      테마를 바꾸고 이미 만든 위젯 전부에 다시 입힌다 (Tarkov · Field · SciFiDark · ModernLight)"));
+		Say(TEXT("  WB.ApplyTheme [테마] [접두어]      테마를 바꾸고 이미 만든 위젯 전부에 다시 입힌다 (Tactical · Field · SciFiDark · ModernLight)"));
 		Say(TEXT("  WB.Style 위젯 스타일                 위젯 하나의 모양만 예) WB.Style TitleText Title · WB.Style DeployButton Primary · WB.Style HealthBar Health"));
 		Say(TEXT("  WB.AutoUpdateAll [접두어]          **C++을 고친 뒤 한 번.** 이미 있는 위젯 블루프린트에 새로 생긴 위젯을 넣고, 종류가 바뀐 것을 바꿔 끼우고, 연결 · 설정을 다시 맞추고 저장(디자인은 그대로)"));
 	}

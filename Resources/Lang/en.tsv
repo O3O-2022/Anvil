@@ -1,0 +1,279 @@
+# Anvil — Korean → English. One line per string: <Korean><TAB><English>.
+# %s %d %.1f … in the Korean side match any text; the captured pieces fill the same placeholders on the English side, in order.
+# English may reorder with {1} {2} … (1 = first placeholder on the Korean side).
+# A captured piece that is itself a line here is translated too. \n is a line break. Lines starting with # are comments.
+# Strings missing here stay Korean — add a line, no rebuild needed (Forge.Lang reload).
+위젯	Widgets
+레벨	Levels
+무기 수치	Balance
+수치표	Balance
+블루프린트	Blueprints
+에셋	Assets
+콘솔	Console
+새로고침	Refresh
+스펙 폴더를 다시 읽는다	Re-read the spec folder
+검사	Check
+LB.Check — 시야선 · 걸어서 거리 · 엄폐 · 공정성	LB.Check — sight lines · walking distance · cover · fairness
+레벨에 짓기	Build in level
+LB.Build — 지금 연 레벨에 스펙을 세운다(저장하면 레벨에 남는다)	LB.Build — raise the spec in the open level (stays when you save)
+다시 세우기	Rebuild
+LB.Reload — 레벨에 놓인 스펙을 파일에서 다시	LB.Reload — rebuild the placed spec from its file
+스펙 열기	Open spec
+텍스트 편집기로 연다	Open in the text editor
+왼쪽에서 스펙을 고르면 검사 보고서가 여기 뜬다.	Pick a spec on the left to see its check report here.
+검사 그림	Check map
+봇 시험 판	Bot match map
+지금 연 맵: %s  	Open map: %s
+검사 보고서가 없다 — [검사]를 누를 것.	No check report yet — press [Check].
+표에서 %s 와(과) 한 절을 쓴다 — 고치면 같이 바뀐다	Shares a table section with %s — editing changes both
+%s\n블루프린트 값: %s\n표: %s	%s\nBlueprint value: %s\nTable: %s
+(안 적음 — 블루프린트 · 부모 절 값)	(not set — Blueprint / parent section value)
+표 파일과 블루프린트를 다시 읽는다	Re-read the table file and the Blueprints
+표 파일 열기	Open table file
+텍스트 편집기로 — 주석(왜 이 숫자인지)은 거기서	In the text editor — comments (why this number) live there
+플레이 중 게임에 적용	Apply to running game
+설정의 다시 읽기 명령(예: MyGame.ReloadBalance)을 PIE에 친다	Sends the reload command from settings (e.g. MyGame.ReloadBalance) to PIE
+블루프린트에 굽기	Bake into Blueprints
+표의 값을 블루프린트 기본값에 써 넣고 저장한다. 표는 그대로 정본	Writes the table values into Blueprint defaults and saves. The table stays the source of truth
+표에 적힌 값을 블루프린트 기본값에 써 넣고 저장합니다. 계속할까요?	This writes the table values into the Blueprint defaults and saves them. Continue?
+  %s  ·  파란 값 = 표가 정한 값, 흰 값 = 블루프린트 값	  %s  ·  blue = set by the table, white = Blueprint value
+에디터로	Open editor
+블루프린트 에디터(고른 노드가 있으면 그 노드로)	Blueprint editor (jumps to the selected node)
+컴파일	Compile
+저장	Save
+클래스 기본값 — 여기서 고친 값은 블루프린트에 저장된다	Class defaults — edits here are saved into the Blueprint
+노드 거르기	Filter nodes
+고른 노드의 입력 핀 — 값을 고치고 Enter면 컴파일까지	Input pins of the selected node — edit and press Enter to compile
+(이어짐)	(linked)
+블루프린트 없음: %s	No Blueprint: %s
+폴더	Folder
+종류	Class
+이름	Name
+목록	List
+대상 경로	Target path
+만들 종류	Class to create
+새로 만들기	Create
+만들 종류 · 대상 경로로	Using "Class to create" and "Target path"
+복제	Duplicate
+고른 것을 대상 경로로	Selected asset to the target path
+옮기기	Move
+고른 것을 대상 경로로(참조도 따라 고친다)	Selected asset to the target path (references follow)
+지우기	Delete
+쓰는 곳이 있으면 거절한다	Refuses if something uses it
+%s 를 지웁니다. 계속할까요?	Delete %s. Continue?
+열기	Open
+에셋 에디터	Asset editor
+참조	References
+쓰는 곳 · 쓰는 것을 콘솔 탭에	Referencers and dependencies, in the console tab
+2000개에서 잘랐다 — 폴더 · 종류 · 이름으로 좁힐 것	Cut at 2000 — narrow by folder, class or name
+Forge.Help · WB.Help · LB.List · py 파일.py · 아무 콘솔 명령  —  Tab 자동 완성 · ↑↓ 기록	Forge.Help · WB.Help · LB.List · py file.py · any console command  —  Tab completes · ↑↓ history
+줄 거르기	Filter lines
+도움말	Help
+복사	Copy
+고른 줄(없으면 전부)을 클립보드로	Selected lines (or all) to the clipboard
+비우기	Clear
+접두어	Prefix
+이 접두어로 시작하는 C++ 위젯 부모만 다룬다(CBHealthWidget → CB).	Only C++ widget parents starting with this prefix (CBHealthWidget → CB).
+전부 만들기	Build all
+WB.AutoAll — C++ 위젯 부모 전부를 위젯 블루프린트로 만들고 배치 · 연결 · 저장. 이미 있는 것은 덮지 않는다.	WB.AutoAll — make a Widget Blueprint for every C++ widget parent, lay out, wire and save. Existing ones are not overwritten.
+C++ 반영	Sync from C++
+WB.AutoUpdateAll — 새로 생긴 칸만 넣는다. 디자이너에서 손댄 배치는 그대로.	WB.AutoUpdateAll — only adds new bound widgets. Layout you changed in the designer stays.
+배치 다시	Re-layout
+WB.RelayoutAll — 틀을 새로 짠다. **디자이너에서 손본 위치 · 크기는 사라진다.**	WB.RelayoutAll — rebuilds the layout. **Positions and sizes you changed in the designer are lost.**
+WB.ApplyTheme — 고른 테마를 이미 만든 위젯 전부에 다시 입힌다.	WB.ApplyTheme — re-apply the chosen theme to every built widget.
+테마	Theme
+위젯 블루프린트	Widget Blueprints
+넣을 위젯 종류. 엔진 · 플러그인 · 이 프로젝트의 위젯 블루프린트까지 전부 들어 있다.	Widget class to insert — engine, plugin and this project's Widget Blueprints.
+WB.Add — 고른 위젯 안(패널이면) 또는 그 옆에 넣는다.	WB.Add — insert inside the selected widget (if it is a panel) or next to it.
+WB.Remove — 고른 위젯과 그 아래를 지운다.	WB.Remove — delete the selected widget and its children.
+WB.Wrap — 고른 위젯을 위 칸에서 고른 종류로 감싼다(SizeBox · Border …).	WB.Wrap — wrap the selected widget in the class chosen above (SizeBox · Border …).
+감싸기	Wrap
+같은 부모 안에서 한 칸 위로.	One step up within the same parent.
+같은 부모 안에서 한 칸 아래로.	One step down within the same parent.
+위젯 속성	Widget properties
+칸(슬롯) 속성 — 앵커 · 위치 · 크기 · 정렬 · 여백	Slot properties — anchors · position · size · alignment · padding
+콘솔에 치는 것과 같다. `WB.`는 빼고 나머지만. 목록은 WB.Help.	Same as the console, without the `WB.` prefix. List: WB.Help.
+(없어짐)	(gone)
+대상: 없음 — 왼쪽에서 고르세요	Target: none — pick one on the left
+{0} 트리	{0} tree
+여기에 빌더가 하는 말이 적힌다.	The builder's messages appear here.
+빈 경로	Empty path
+%s 은(는) 컴포넌트다 — 그 안의 속성까지 적을 것	%s is a component — name a property inside it
+%s 에 %s 가 없다	%s has no %s
+%s 는 배열이 아니다	%s is not an array
+%s[%d] — 칸이 %d개뿐	%s[%d] — only %d elements
+%s 가 비어 있다(None)	%s is empty (None)
+%s 안으로 들어갈 수 없다	Can't step into %s
+(%d개)	(%d)
+노드:핀 꼴로 — %s	Use node:pin — %s
+노드 없음: %s	No node: %s
+핀 없음: %s (노드 %s)	No pin: %s (node %s)
+[명령] — 명령 목록 / 한 명령의 쓰는 법	[command] — command list / usage of one command
+<파일> — 명령 파일을 차례로(한 줄 한 명령, `wait 초`, `#` 주석)	<file> — run a command file (one command per line, `wait seconds`, `#` comments)
+<명령> | <명령> | … — 한 줄에 여러 명령을 차례로(`wait 초`도 된다)	<command> | <command> | … — several commands on one line (`wait seconds` works too)
+<폴더> [클래스] — 에셋 목록(하위 폴더 포함)	<folder> [class] — list assets (subfolders included)
+<이름 일부> — /Game 전체에서 이름으로	<part of name> — search all of /Game by name
+<클래스> <경로> — 팩토리로 새 에셋(머티리얼 · 데이터 에셋 · 사운드 큐 …)	<class> <path> — new asset through its factory (material · data asset · sound cue …)
+<원본> <새 경로>	<source> <new path>
+<원본> <새 경로> — 참조도 따라 고친다(리디렉터)	<source> <new path> — references follow (redirectors)
+<경로> [force] — 참조가 있으면 거절(force면 강제)	<path> [force] — refuses while referenced (force overrides)
+<경로> [속성 경로|거르기] — 속성 읽기(블루프린트면 클래스 기본값)	<path> [property path|filter] — read properties (class defaults for a Blueprint)
+<경로> <속성 경로> <값> — 속성 쓰기. 벡터는 `1, 2, 3`	<path> <property path> <value> — write a property. Vectors as `1, 2, 3`
+<폴더> <클래스> <속성 경로> <값> [dry] — 폴더(하위 포함)의 그 클래스 에셋 전부에 같은 값(dry = 바뀔 것만 보기)	<folder> <class> <property path> <value> [dry] — same value on every asset of that class in the folder and below (dry = preview only)
+<경로|dirty> — 저장 / 더러운 것 전부	<path|dirty> — save one / every modified asset
+<경로> — 이것을 쓰는 것 · 이것이 쓰는 것	<path> — what uses it · what it uses
+<경로> — 에디터로 연다	<path> — open in its editor
+<부모 클래스> <경로> — 블루프린트를 만든다	<parent class> <path> — create a Blueprint
+<블루프린트> [changed] [거르기] — 클래스 기본값(changed = 부모와 다른 것만)	<blueprint> [changed] [filter] — class defaults (changed = only those that differ from the parent)
+<블루프린트> <속성 경로> <값> — 클래스 기본값 쓰기(Stats.Combat.Damage 30)	<blueprint> <property path> <value> — write a class default (Stats.Combat.Damage 30)
+<블루프린트> — 변수와 기본값	<blueprint> — variables and defaults
+<블루프린트> <이름> <bool|int|float|string|name|text|vector|rotator|transform|color|object:클래스|class:클래스> [기본값]	<blueprint> <name> <bool|int|float|string|name|text|vector|rotator|transform|color|object:Class|class:Class> [default]
+<블루프린트> — 그래프 목록	<blueprint> — list graphs
+<블루프린트> [그래프] [거르기] — 노드 · 핀 · 기본값 · 연결	<blueprint> [graph] [filter] — nodes · pins · defaults · links
+<블루프린트> <노드> <속성.경로> <값> — 노드 속성 쓰기(애님 노드의 공간 · 모드)	<blueprint> <node> <property.path> <value> — write a node property (anim node space · mode)
+<블루프린트> <노드> [거르기] — 핀이 아닌 노드 속성(애님 노드의 공간 · 모드)	<blueprint> <node> [filter] — node properties that aren't pins (anim node space · mode)
+<블루프린트> <노드> <핀> <값> — 핀 기본값(노드 = #번호 또는 GUID 앞 8자)	<blueprint> <node> <pin> <value> — pin default (node = #index or first 8 GUID chars)
+<블루프린트> <그래프> <클래스.함수|함수> [x y] — 함수 호출 노드	<blueprint> <graph> <Class.Function|Function> [x y] — function call node
+<블루프린트> <이름> — 커스텀 이벤트 노드(이벤트 그래프)	<blueprint> <name> — custom event node (event graph)
+<블루프린트> <노드:핀> <노드:핀> — 잇기	<blueprint> <node:pin> <node:pin> — link
+<블루프린트> <노드:핀> — 그 핀의 연결을 전부 끊기	<blueprint> <node:pin> — break every link on that pin
+<블루프린트> <노드>	<blueprint> <node>
+<블루프린트>	<blueprint>
+<블루프린트> [노드] — 블루프린트 에디터로(노드를 주면 그 노드로)	<blueprint> [node] — open the Blueprint editor (at the node, if given)
+[거르기] — 지금 레벨의 액터	[filter] — actors in the current level
+<클래스|블루프린트> <x> <y> <z> [yaw] [이름표]	<class|blueprint> <x> <y> <z> [yaw] [label]
+<이름표>	<label>
+<이름표> [속성 경로|거르기]	<label> [property path|filter]
+<이름표> <속성 경로> <값> — 컴포넌트는 `Mesh.RelativeScale3D`처럼	<label> <property path> <value> — components as `Mesh.RelativeScale3D`
+<이름표> <x> <y> <z> [yaw]	<label> <x> <y> <z> [yaw]
+<맵 경로>	<map path>
+— 지금 레벨 저장	— save the current level
+[블루프린트] — 수치표(설정의 기반 클래스 × 칸). *는 표가 정한 값	[blueprint] — balance table (base class from settings × columns). * = set by the table
+<블루프린트> <칸> <값> — 수치표에 적고 저장, 플레이 중이면 바로 적용	<blueprint> <column> <value> — write to the table and save; applied live while playing
+— 표의 값을 블루프린트 기본값에 구워 저장	— bake the table into Blueprint defaults and save
+<블루프린트> [칸…] — 블루프린트의 지금 값을 표로 가져오기	<blueprint> [column…] — import the Blueprint's current values into the table
+%s 가 %d개 — 첫 것(%s)을 쓴다. 경로로 적으면 정확하다.	{2} matches for {1} — using the first ({3}). Give a path to be exact.
+값을 못 읽음: %s = %s	Can't parse value: %s = %s
+입력 핀이 아니거나 이미 이어져 있다(이어진 핀은 기본값을 안 쓴다)	Not an input pin, or already linked (linked pins ignore their default)
+Forge: 핀 기본값	Anvil: pin default
+못 찾음: %s	Not found: %s
+컴파일 오류: %s — 블루프린트 에디터의 컴파일러 결과를 볼 것	Compile error: %s — see the compiler results in the Blueprint editor
+위젯은 WB.Help, 레벨은 LB.List · LB.Check. 창: 도구 ▸ Forge.	Widgets: WB.Help. Levels: LB.List · LB.Check. Window: Tools ▸ Anvil.
+못 읽음: %s	Can't read: %s
+(%d개%s)	(%d%s)
+, 300개만 보임	, showing 300
+클래스(%s) 또는 경로(%s)가 틀렸다	Bad class (%s) or path (%s)
+%s 를 새로 만드는 팩토리가 없다(블루프린트는 Forge.BP.Create)	No factory creates %s (Blueprints: Forge.BP.Create)
+만들지 못했다(같은 이름이 있거나 팩토리가 거절).	Not created (name taken, or the factory refused).
+만들었다: %s (%s)	Created: %s (%s)
+원본 또는 새 경로가 틀렸다	Bad source or new path
+복제: %s	Duplicated: %s
+옮김: %s/%s	Moved: %s/%s
+옮기지 못했다	Couldn't move
+없음: %s	Missing: %s
+%d곳에서 쓰인다 — 안 지웠다(force를 붙이면 강제):	Used in %d places — not deleted (add force to override):
+지웠다: %s	Deleted: %s
+지우지 못했다(메모리에서 쓰는 중일 수 있다)	Couldn't delete (it may be in use in memory)
+Forge: 속성	Anvil: property
+%s.%s = %s (저장: Forge.Asset.Save %s)	%s.%s = %s (save: Forge.Asset.Save %s)
+Forge: 속성 한꺼번에	Anvil: bulk property
+미리보기: 맞는 에셋 %d · 바뀔 것 %d · 이미 같음 %d · 속성 없음/실패 %d	Preview: matched %d · would change %d · already equal %d · missing/failed %d
+한꺼번에: 맞는 에셋 %d · 바꿔 저장 %d · 이미 같음 %d · 속성 없음/실패 %d	Bulk set: matched %d · changed and saved %d · already equal %d · missing/failed %d
+미리보기	Preview
+한꺼번에	Bulk set
+바뀔 것	would change
+바꿔 저장	changed and saved
+더러운 것 전부 저장.	Saved every modified asset.
+저장: %s	Saved: %s
+없음	none
+쓰는 곳 %d:	Used by %d:
+쓰는 것 %d:	Uses %d:
+부모 클래스 또는 경로가 틀렸다(블루프린트로 만들 수 없는 클래스일 수도)	Bad parent class or path (the class may not be blueprintable)
+만들지 못했다	Not created
+블루프린트: %s (부모 %s)	Blueprint: %s (parent %s)
+%s 클래스 기본값%s:	%s class defaults%s:
+(부모와 다른 것)	(differs from parent)
+Forge: 클래스 기본값	Anvil: class default
+%s: %s = %s (저장: Forge.BP.Save %s)	%s: %s = %s (save: Forge.BP.Save %s)
+모르는 종류: %s	Unknown type: %s
+변수를 못 더했다(같은 이름?)	Couldn't add the variable (name taken?)
+변수: %s %s	Variable: %s %s
+  %-28s 노드 %d	  %-28s %d nodes
+(노드 %d개 중 %d개)	({2} of {1} nodes)
+노드(%s)가 없다	No node (%s)
+속성이 없다: %s — Forge.BP.NodeProps 로 볼 것	No such property: %s — see Forge.BP.NodeProps
+값을 못 읽었다: %s	Can't parse value: %s
+노드(%s) 또는 핀(%s)이 없다 — Forge.BP.Nodes 로 볼 것	No node (%s) or pin (%s) — see Forge.BP.Nodes
+그래프(%s) 또는 함수(%s)를 못 찾았다	Graph (%s) or function (%s) not found
+Forge: 함수 노드	Anvil: function node
+노드: %s %s	Node: %s %s
+이벤트 그래프가 없다	No event graph
+Forge: 커스텀 이벤트	Anvil: custom event
+이벤트: %s %s	Event: %s %s
+Forge: 연결	Anvil: link
+못 이었다: %s — %s	Couldn't link: %s — %s
+이음	Linked
+끊음	Unlinked
+노드가 없거나 지울 수 없는 노드다	No such node, or it can't be deleted
+Forge: 노드 지우기	Anvil: delete node
+컴파일: %s — %s	Compile: %s — %s
+오류	error
+성공	ok
+에디터 월드가 없다	No editor world
+액터 클래스가 아니다: %s	Not an actor class: %s
+놓았다: %s (%s)	Spawned: %s (%s)
+못 놓았다	Couldn't spawn
+액터 없음: %s (Forge.Actor.List 로 이름표를 볼 것)	No actor: %s (see labels with Forge.Actor.List)
+못 지웠다	Couldn't delete
+Forge: 액터 속성	Anvil: actor property
+Forge: 액터 옮기기	Anvil: move actor
+옮김: %s → %s	Moved: %s → %s
+열었다: %s	Opened: %s
+못 열었다	Couldn't open
+레벨 저장	Level saved
+레벨을 저장하지 못했다	Couldn't save the level
+수치표에 없는 블루프린트: %s	Blueprint not in the balance table: %s
+모르는 명령: Forge.%s (Forge.Help)	Unknown command: Forge.%s (Forge.Help)
+… %.1f초 기다린다	… waiting %.1f s
+부탁 파일: %d줄%s	Request file: %d lines%s
+ (끝나도 안 닫음)	 (stays open)
+부탁 파일 끝.	Request file done.
+Forge.Shot: 작업대를 못 찍었다	Forge.Shot: couldn't capture the workbench
+Forge.ShotWindow: 창을 못 찍었다	Forge.ShotWindow: couldn't capture the window
+위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔을 한 창에서. 콘솔 명령 Forge.* 와 같은 코드를 쓴다(예전 이름 Forge — 명령 이름은 그대로).	Widgets · levels · balance · Blueprints · assets · console in one window. Runs the same code as the Forge.* console commands.
+위젯 · 레벨 · 무기 수치 · 블루프린트 · 에셋 · 콘솔	Widgets · levels · balance · Blueprints · assets · console
+수치표: 설정의 BalanceBaseClass가 비었거나 못 찾는다(프로젝트 설정 ▸ 플러그인 ▸ Forge).	Balance table: BalanceBaseClass in settings is empty or not found (Project Settings ▸ Plugins ▸ Forge).
+수치표: [%s] %s = %s%s	Balance table: [%s] %s = %s%s
+  (같은 절: %s 도 바뀜)	  (same section: %s changes too)
+플레이 중인 게임에 걸었다: %s	Sent to the running game: %s
+수치표를 블루프린트 %d개에 구웠다.	Baked the table into %d Blueprints.
+수치표: [%s] 블루프린트 값 %d칸을 가져왔다.	Balance table: imported {2} Blueprint values for [{1}].
+Forge.Show <level|bp|assets> <이름|폴더> — 못 찾음	Forge.Show <level|bp|assets> <name|folder> — not found
+Language: %s (%s) — reopen the Anvil window to refresh labels	Language: %s (%s) — reopen the Anvil window to refresh labels
+
+# 레벨 빌더 검사 보고서(줄마다)
+[레벨 빌더 검사] %s — %s	[Level Builder check] %s — %s
+오류 %d	%d errors
+경고 %d	%d warnings
+통과	pass
+  크기 %s×%sm · 칸 %sm · 걸을 수 있는 곳 %s%	  Size %s×%s m · cell %s m · walkable %s%
+  가장 긴 시야선 %sm  (%s,%s) → (%s,%s) · %sm 넘는 줄이 지나는 곳 %s%	  Longest sight line %s m  (%s,%s) → (%s,%s) · area crossed by lines over %s m: %s%
+  트인 곳 %s% · 엄폐 곁 %s% · 팀 간 거점 거리 차이 %s% · 본진끼리 보임 %s%s	  Exposed %s% · near cover %s% · team objective-distance gap %s% · bases see each other: %s%s
+예	yes
+아니오	no
+  (시야선 · 비율은 보병 구역 NavZone 안만)	  (sight lines and ratios inside the infantry NavZone only)
+  거점까지 걸어서(m):%s   트인 정도(0~16)	  Walk to objective (m):%s   openness (0–16)
+  팀%d  팀%d	  team %d  team %d
+  오류: %s	  Error: %s
+  경고: %s	  Warning: %s
+가장 긴 시야선 %sm (문턱 %sm), 그보다 긴 줄이 지나는 곳 %s% — 저격 띠. 그림의 자홍 빗금이 띠의 넓이다. 한 줄이 아니라 띠라서 기둥 하나로는 옆으로 비켜 간다 — 띠를 가로지르는 벽 · 높은 엄폐	Longest sight line %s m (limit %s m); lines longer than that cross %s% of the map — a sniper band. The magenta hatching on the map is its width. It is a band, not a line, so one pillar just moves the lane sideways — put a wall or high cover across the band
+트인 곳 %s% (문턱 %s%) — 16방향 중 6방향 넘게 %sm 넘게 보이는 칸. 그림의 빨간 곳	Exposed %s% (limit %s%) — cells that see over %s m in more than 6 of 16 directions. Red on the map
+엄폐가 %sm 안에 있는 곳 %s% (문턱 %s%) — 교전 중에 기댈 곳이 모자라다	Cover within %s m: %s% (minimum %s%) — not enough to lean on in a fight
+팀 간 거점 거리 차이 %s% (문턱 %s%) — 한쪽이 먼저 닿는다	Team objective-distance gap %s% (limit %s%) — one side arrives first
+본진끼리 서로 보인다 — 나오자마자 맞는다(스폰 킬). 사이에 높은 엄폐나 벽	Bases can see each other — players get shot on spawn. Put high cover or a wall between them
+%d째 줄: 본진(팀 %d) 둘레 5m가 전부 막혀 있다	Line %d: everything within 5 m of the base (team %d) is blocked
+본진이 %d팀뿐이다 — 팀 간 비교를 못 한다	Only %d team base — no team comparison
+거점 %s: 팀 %d 본진에서 걸어서 못 간다	Objective %s: unreachable on foot from the team %d base
+문 앞 막힘 %d곳 — 문 앞뒤 1.2m에 걸음을 막는 것: %s	%d blocked doors — something blocks walking within 1.2 m of the door: %s
+계단 막힘 %d곳 — 계단 복도에 놓인 것: %s	%d blocked stairs — something stands in the stairwell: %s
+스펙 파일이 없다: %s	No spec file: %s

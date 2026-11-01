@@ -39,7 +39,7 @@ public:
 
 	/** 수치표 파일(프로젝트 폴더 기준). 게임이 읽는 것과 같은 파일. */
 	UPROPERTY(Config, EditAnywhere, Category = "Balance")
-	FString BalanceFile = TEXT("Config/Balance/Weapons.ini");
+	FString BalanceFile = TEXT("Config/Balance/Overrides.ini");
 
 	/** 표에 올릴 블루프린트의 C++ 부모. 이 클래스의 자식 블루프린트가 한 줄씩. */
 	UPROPERTY(Config, EditAnywhere, Category = "Balance", meta = (MetaClass = "/Script/CoreUObject.Object"))

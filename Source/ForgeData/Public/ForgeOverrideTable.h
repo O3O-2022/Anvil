@@ -5,11 +5,11 @@
 #include "CoreMinimal.h"
 
 /**
- * **클래스 이름으로 절을 나눈 텍스트 표**를 구조체 값에 얹는다. 무기 수치표(`Config/Balance/Weapons.ini`)가 이 형식이다.
+ * **클래스 이름으로 절을 나눈 텍스트 표**를 구조체 값에 얹는다. 무기 · 적 · 아이템 · 탈것 — 블루프린트마다 같은 구조체를 가진 것이면 무엇이든.
  *
  * ```ini
  * ; 주석
- * [BPItem_AR4, BPItem_Rifle]      ; 블루프린트 이름(_C 뺀 것), 쉼표로 여럿
+ * [BP_Rifle, BP_Carbine]         ; 블루프린트 이름(_C 뺀 것), 쉼표로 여럿
  * Combat.Damage = 30              ; 구조체 멤버 경로 = 언리얼 텍스트 값
  * Spread.Hip = 1.8, 1.8           ; FVector2D는 "a, b" 또는 한 숫자
  * ```
@@ -24,7 +24,7 @@
 class FORGEDATA_API FForgeOverrideTable
 {
 public:
-	/** 프로젝트 폴더 기준 경로(`Config/Balance/Weapons.ini`)로 표를 얻는다. 처음 부를 때 읽고 그 뒤로는 같은 것을 준다. */
+	/** 프로젝트 폴더 기준 경로(`Config/Balance/Overrides.ini`)로 표를 얻는다. 처음 부를 때 읽고 그 뒤로는 같은 것을 준다. */
 	static FForgeOverrideTable& Get(const FString& RelativePath);
 
 	/** 파일을 다시 읽는다. 저장 안 한 편집은 버린다. */
@@ -32,7 +32,7 @@ public:
 
 	/**
 	 * **덧씌울 파일**(절대 경로들 — 앞의 것부터) — 본 표 **뒤에** 읽어 같은 절 · 같은 칸이면 이것이 이긴다. 편집 · 저장은 본 표만 한다.
-	 * 모드가 제 표(`Mods/<모드>/Balance/Weapons.ini`)를 본편 표를 안 건드리고 얹는 길 — 이 플러그인은 게임을 모르므로 경로는 부르는 쪽이 준다.
+	 * 모드가 제 표(`Mods/<모드>/Balance/Overrides.ini`)를 본편 표를 안 건드리고 얹는 길 — 이 플러그인은 게임을 모르므로 경로는 부르는 쪽이 준다.
 	 * 같은 목록이면 다시 안 읽는다.
 	 */
 	void SetOverlays(const TArray<FString>& InAbsolutePaths);

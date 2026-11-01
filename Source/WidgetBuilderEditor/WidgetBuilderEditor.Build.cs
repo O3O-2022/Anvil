@@ -14,6 +14,8 @@ public class WidgetBuilderEditor : ModuleRules
 			"CoreUObject",
 			"Engine",
 			"UnrealEd",
+			// 창 글자 언어 표(FForgeLang)
+			"ForgeData",
 			"UMG",
 			"UMGEditor",
 			"Slate",
