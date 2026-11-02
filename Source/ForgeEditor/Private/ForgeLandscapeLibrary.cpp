@@ -39,8 +39,14 @@ ALandscape* UForgeLandscapeLibrary::CreateLandscape(UObject* WorldContext, FVect
 		UE_LOG(LogTemp, Warning, TEXT("[ForgeLandscape] 못 세움: 월드 %d · 높이 %d개(필요 %d)"), World != nullptr, HeightsCm.Num(), VertsX * VertsY);
 		return nullptr;
 	}
-	// 높이 값 h → z(cm) = (h − 32768) / 128 × Z배율 — Z배율 100이면 ±256m, 한 칸 0.78cm
-	constexpr float ZScale = 100.f;
+	// 높이 값 h → z(cm) = (h − 32768) / 128 × Z배율 — Z배율 100이면 ±256m, 한 칸 0.78cm. 산이 그보다 높으면 배율을 키운다(32km 맵 봉우리 600m —
+	// 100으로 두면 256m에서 잘려 산꼭대기가 평평한 탁자가 됐다). 배율 300이어도 한 칸 2.3cm라 걸음에는 안 보인다
+	float MaxAbsCm = 0.f;
+	for (const float H : HeightsCm)
+	{
+		MaxAbsCm = FMath::Max(MaxAbsCm, FMath::Abs(H));
+	}
+	const float ZScale = FMath::Max(100.f, FMath::CeilToFloat(MaxAbsCm * 1.05f / 25600.f) * 100.f);
 	TArray<uint16> Heights;
 	Heights.SetNumUninitialized(HeightsCm.Num());
 	for (int32 Index = 0; Index < HeightsCm.Num(); ++Index)

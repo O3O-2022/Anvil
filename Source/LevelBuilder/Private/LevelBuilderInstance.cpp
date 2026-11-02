@@ -2,6 +2,7 @@
 
 #include "LevelBuilderInstance.h"
 
+#include "Async/ParallelFor.h"
 #include "LandscapeProxy.h"
 #include "PhysicalMaterials/PhysicalMaterial.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
@@ -714,14 +715,11 @@ namespace LBDress
 	 * **판 곳(`dig` — 깊은 물) 안인가**(미터, 네모 + `Margin`). 흩뿌리는 나무 · 덤불 · 바위는 여기를 비운다 — 해안 맵에서 바다 밑 판 바닥에 숲이
 	 * 그대로 서 있어 물 너머로 나무가 비쳤다(구축함 시험 사진). 모양 목록(`Obstacles`)에는 액터의 발자국이 없어 따로 본다.
 	 */
-	bool InDug(const FLBLevelSpec& Spec, const FVector2D& Point, double Margin)
+	bool InDug(const TArray<const FLBShape*>& Diggers, const FVector2D& Point, double Margin)
 	{
-		for (const FLBShape& Shape : Spec.Shapes)
+		for (const FLBShape* ShapePtr : Diggers)
 		{
-			if (Shape.Dig <= 0.0)
-			{
-				continue;
-			}
+			const FLBShape& Shape = *ShapePtr;
 			const bool bRect = Shape.Kind == ELBShapeKind::Actor && Shape.Props.Contains(TEXT("Width")) && Shape.Props.Contains(TEXT("Length"));
 			const double HalfW = (bRect ? FCString::Atod(*Shape.Props[TEXT("Width")]) : Shape.Size.X) * 0.5 + Margin;
 			const double HalfL = (bRect ? FCString::Atod(*Shape.Props[TEXT("Length")]) : Shape.Size.Y) * 0.5 + Margin;
@@ -734,35 +732,80 @@ namespace LBDress
 		return false;
 	}
 
-	/** 원(가운데 · 반지름, 미터)이 걸리는 것과 겹치나 — 높이 `Z ~ Z + 1.5m` 안의 것만. */
-	bool Blocked(const TArray<FObstacle>& Obstacles, const FVector2D& Point, double Radius, double Z, int32 IgnoreShape)
+	/** 원(가운데 · 반지름, 미터)이 걸리는 것 하나와 겹치나 — 높이 `Z ~ Z + 1.5m` 안의 것만. */
+	bool BlockedBy(const FObstacle& O, const FVector2D& Point, double Radius, double Z, int32 IgnoreShape)
 	{
-		for (const FObstacle& O : Obstacles)
+		if (O.ShapeIndex != INDEX_NONE && O.ShapeIndex == IgnoreShape)
 		{
-			if (O.ShapeIndex != INDEX_NONE && O.ShapeIndex == IgnoreShape)
+			return false;
+		}
+		if (O.ZMax < Z + 0.05 || O.ZMin > Z + 1.5)
+		{
+			return false;
+		}
+		if (O.Radius > 0.0)
+		{
+			return FVector2D::Distance(O.Center, Point) < O.Radius + Radius;
+		}
+		// 네모의 제 축으로 옮겨 가장 가까운 점까지.
+		const double Rad = FMath::DegreesToRadians(-O.Yaw);
+		const FVector2D D = Point - O.Center;
+		const FVector2D Local(D.X * FMath::Cos(Rad) - D.Y * FMath::Sin(Rad), D.X * FMath::Sin(Rad) + D.Y * FMath::Cos(Rad));
+		const FVector2D Clamped(FMath::Clamp(Local.X, -O.HalfSize.X, O.HalfSize.X), FMath::Clamp(Local.Y, -O.HalfSize.Y, O.HalfSize.Y));
+		return FVector2D::Distance(Local, Clamped) < Radius;
+	}
+
+	/**
+	 * **걸리는 것 목록 + 칸 통(64m)** — 소품 한 개를 놓을 때마다 목록 전부를 훑었다. 8km 맵(모양 수백 · 나무 8천)까지는 견뎠지만 32km 맵은
+	 * 건물 수백 채의 벽 · 판이 수만 개, 흩는 나무가 수만 그루라 판이 열리는 데 몇 분이 걸린다(2026-11-02). 넣을 때 경계가 닿는 칸마다 번호를 적고,
+	 * 물을 때는 제 둘레 칸의 것만 본다. 답은 예전 훑기와 같다.
+	 */
+	struct FObstacleSet
+	{
+		static constexpr double CellM = 64.0;
+		TArray<FObstacle> Items;
+		TMap<FIntPoint, TArray<int32>> Cells;
+
+		int32 Num() const { return Items.Num(); }
+
+		void Add(const FObstacle& O)
+		{
+			const int32 Index = Items.Add(O);
+			const double Extent = O.Radius > 0.0 ? O.Radius : O.HalfSize.Size();
+			const int32 X0 = FMath::FloorToInt((O.Center.X - Extent) / CellM);
+			const int32 X1 = FMath::FloorToInt((O.Center.X + Extent) / CellM);
+			const int32 Y0 = FMath::FloorToInt((O.Center.Y - Extent) / CellM);
+			const int32 Y1 = FMath::FloorToInt((O.Center.Y + Extent) / CellM);
+			for (int32 Y = Y0; Y <= Y1; ++Y)
 			{
-				continue;
-			}
-			if (O.ZMax < Z + 0.05 || O.ZMin > Z + 1.5)
-			{
-				continue;
-			}
-			if (O.Radius > 0.0)
-			{
-				if (FVector2D::Distance(O.Center, Point) < O.Radius + Radius)
+				for (int32 X = X0; X <= X1; ++X)
 				{
-					return true;
+					Cells.FindOrAdd(FIntPoint(X, Y)).Add(Index);
 				}
-				continue;
 			}
-			// 네모의 제 축으로 옮겨 가장 가까운 점까지.
-			const double Rad = FMath::DegreesToRadians(-O.Yaw);
-			const FVector2D D = Point - O.Center;
-			const FVector2D Local(D.X * FMath::Cos(Rad) - D.Y * FMath::Sin(Rad), D.X * FMath::Sin(Rad) + D.Y * FMath::Cos(Rad));
-			const FVector2D Clamped(FMath::Clamp(Local.X, -O.HalfSize.X, O.HalfSize.X), FMath::Clamp(Local.Y, -O.HalfSize.Y, O.HalfSize.Y));
-			if (FVector2D::Distance(Local, Clamped) < Radius)
+		}
+	};
+
+	bool Blocked(const FObstacleSet& Set, const FVector2D& Point, double Radius, double Z, int32 IgnoreShape)
+	{
+		const int32 X0 = FMath::FloorToInt((Point.X - Radius) / FObstacleSet::CellM);
+		const int32 X1 = FMath::FloorToInt((Point.X + Radius) / FObstacleSet::CellM);
+		const int32 Y0 = FMath::FloorToInt((Point.Y - Radius) / FObstacleSet::CellM);
+		const int32 Y1 = FMath::FloorToInt((Point.Y + Radius) / FObstacleSet::CellM);
+		for (int32 Y = Y0; Y <= Y1; ++Y)
+		{
+			for (int32 X = X0; X <= X1; ++X)
 			{
-				return true;
+				if (const TArray<int32>* Cell = Set.Cells.Find(FIntPoint(X, Y)))
+				{
+					for (const int32 Index : *Cell)
+					{
+						if (BlockedBy(Set.Items[Index], Point, Radius, Z, IgnoreShape))
+						{
+							return true;
+						}
+					}
+				}
 			}
 		}
 		return false;
@@ -935,7 +978,36 @@ void ALevelBuilderInstance::BuildProps()
 		};
 
 		// 걸리는 것들 — 땅 위 모양 전부 + 본진 · 다른 게임 액터 둘레.
-		TArray<LBDress::FObstacle> Obstacles;
+		LBDress::FObstacleSet Obstacles;
+		// 판 곳(깊은 물)은 몇 개뿐 — 소품마다 모양 수만 개를 훑어 찾지 않게 먼저 추린다.
+		TArray<const FLBShape*> Diggers;
+		for (const FLBShape& Shape : Spec.Shapes)
+		{
+			if (Shape.Dig > 0.0)
+			{
+				Diggers.Add(&Shape);
+			}
+		}
+		/**
+		 * 윗층 벽 밑 잡동사니가 "밑에 바닥이 있나" 물을 판 · 덩어리 — 칸 통(64m)에. 벽 조각마다 모양 전부를 훑으면 건물 수백 채 맵에서 수억 번이었다.
+		 */
+		TMap<FIntPoint, TArray<int32>> GeometryCells;
+		for (int32 Index = 0; Index < Spec.Shapes.Num(); ++Index)
+		{
+			const FLBShape& Shape = Spec.Shapes[Index];
+			if (!Shape.IsGeometry() || Shape.Top() < 0.05)
+			{
+				continue;
+			}
+			const double Extent = FVector2D(Shape.Size.X, Shape.Size.Y).Size() * 0.5;
+			for (int32 Y = FMath::FloorToInt((Shape.Center.Y - Extent) / 64.0); Y <= FMath::FloorToInt((Shape.Center.Y + Extent) / 64.0); ++Y)
+			{
+				for (int32 X = FMath::FloorToInt((Shape.Center.X - Extent) / 64.0); X <= FMath::FloorToInt((Shape.Center.X + Extent) / 64.0); ++X)
+				{
+					GeometryCells.FindOrAdd(FIntPoint(X, Y)).Add(Index);
+				}
+			}
+		}
 		for (int32 Index = 0; Index < Spec.Shapes.Num(); ++Index)
 		{
 			const FLBShape& Shape = Spec.Shapes[Index];
@@ -1109,15 +1181,17 @@ void ALevelBuilderInstance::BuildProps()
 					 * 윗층 벽(땅에 안 선 벽)은 **밑에 바닥이 있는 쪽에만** — 바깥쪽은 허공이고(그 높이에 떠서 섰다), 안쪽도 계단 구멍 위는 바닥이 없다(203).
 					 * 바닥 = 윗면이 이 벽 밑동 높이인 판 · 덩어리.
 					 */
-					if (Shape.Z > 0.05 && !Spec.Shapes.ContainsByPredicate([&P, &Shape](const FLBShape& Under)
+					const TArray<int32>* UnderCell = GeometryCells.Find(FIntPoint(FMath::FloorToInt(P.X / 64.0), FMath::FloorToInt(P.Y / 64.0)));
+					if (Shape.Z > 0.05 && !(UnderCell && UnderCell->ContainsByPredicate([this, &P, &Shape](int32 UnderIndex)
 						{
+							const FLBShape& Under = Spec.Shapes[UnderIndex];
 							if (!Under.IsGeometry() || FMath::Abs(Under.Top() - Shape.Z) > 0.1)
 							{
 								return false;
 							}
 							const FVector2D L = (P - Under.Center).GetRotated(-Under.Yaw);
 							return FMath::Abs(L.X) <= Under.Size.X * 0.5 && FMath::Abs(L.Y) <= Under.Size.Y * 0.5;
-						}))
+						})))
 					{
 						continue;
 					}
@@ -1182,7 +1256,7 @@ void ALevelBuilderInstance::BuildProps()
 				{
 					continue;
 				}
-				if (LBDress::InDug(Spec, P, 2.0))
+				if (LBDress::InDug(Diggers, P, 2.0))
 				{
 					continue;
 				}
@@ -1258,8 +1332,8 @@ void ALevelBuilderInstance::BuildProps()
 			const FVector2D Half(Forest.Size.X * 0.5, Forest.Size.Y * 0.5);
 			// 이 구역에 닿는 것만 — 수 km 맵에서 나무 수만 그루마다 걸리는 것 수천 개를 다 훑으면 판이 열리는 데 몇 분이다.
 			const double Reach = Half.Size() + 30.0;
-			TArray<LBDress::FObstacle> Near;
-			for (const LBDress::FObstacle& O : Obstacles)
+			LBDress::FObstacleSet Near;
+			for (const LBDress::FObstacle& O : Obstacles.Items)
 			{
 				if (FVector2D::Distance(O.Center, Forest.Center) < Reach + O.HalfSize.Size() + O.Radius)
 				{
@@ -1306,7 +1380,7 @@ void ALevelBuilderInstance::BuildProps()
 					{
 						continue;
 					}
-					if ((bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0))) || LBDress::InDug(Spec, P, 2.0))
+					if ((bMirrorToo && (!LBDress::OnSourceHalf(P, Mode) || LBDress::OnAxis(P, Mode, 3.0))) || LBDress::InDug(Diggers, P, 2.0))
 					{
 						continue;
 					}
@@ -1401,6 +1475,47 @@ namespace LBTerrain
 		return Sum / Norm;
 	}
 
+	/**
+	 * 능선 잡음(0~1) — 펄린의 0 근처를 접어 날을 세운다(1 − |n|)². 둥근 펄린 언덕은 크게 키워도 산맥이 아니라 부푼 들판으로 보인다.
+	 * 윗 겹은 아래 겹이 높은 곳에서만 세게 — 골짜기 바닥은 매끄럽고 봉우리 둘레만 거칠다.
+	 */
+	float Ridged(float X, float Y, int32 Seed)
+	{
+		const float Offset = static_cast<float>(Seed) * 53.71f;
+		float Sum = 0.f;
+		float Amplitude = 1.f;
+		float Frequency = 1.f;
+		float Norm = 0.f;
+		float Weight = 1.f;
+		for (int32 Octave = 0; Octave < 5; ++Octave)
+		{
+			float N = 1.f - FMath::Abs(FMath::PerlinNoise2D(FVector2D(X * Frequency + Offset, Y * Frequency - Offset * 0.6f)));
+			N *= N;
+			N *= Weight;
+			Weight = FMath::Clamp(N * 1.6f, 0.f, 1.f);
+			Sum += Amplitude * N;
+			Norm += Amplitude;
+			Amplitude *= 0.5f;
+			Frequency *= 2.07f;
+		}
+		return FMath::Clamp(Sum / Norm * 1.35f, 0.f, 1.f);
+	}
+
+	/** 산맥 구역 안쪽 정도(0~1) — 귀퉁이를 둥글린 네모(4제곱 거리)의 가장자리 35%에서 잦아든다. 가장자리는 잡음으로 흔든다 — 자로 그은 산기슭이 안 보이게. */
+	double RangeMask(const FVector2D& P, const FLBShape& Range, int32 Seed)
+	{
+		const FVector2D Local = (P - Range.Center).GetRotated(-Range.Yaw);
+		const double U = Local.X / FMath::Max(1.0, Range.Size.X * 0.5);
+		const double V = Local.Y / FMath::Max(1.0, Range.Size.Y * 0.5);
+		double D = FMath::Pow(FMath::Pow(FMath::Abs(U), 4.0) + FMath::Pow(FMath::Abs(V), 4.0), 0.25);
+		if (D >= 1.4)
+		{
+			return 0.0;
+		}
+		D += 0.18 * FMath::PerlinNoise2D(FVector2D(P.X / 1500.0 + Seed * 3.1, P.Y / 1500.0 - Seed * 1.7));
+		return 1.0 - FMath::SmoothStep(0.65, 1.0, D);
+	}
+
 	/** 대칭 맵이면 대칭 자리로 접는다 — 양 편이 같은 땅을 얻게(공정성). */
 	FVector2D Fold(FVector2D P, const FString& Mirror)
 	{
@@ -1440,15 +1555,20 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 {
 	OutNX = OutNY = 0;
 	TArray<const FLBShape*> Diggers;
+	TArray<const FLBShape*> Ranges;
 	for (const FLBShape& Shape : InSpec.Shapes)
 	{
 		if (Shape.Dig > 0.0)
 		{
 			Diggers.Add(&Shape);
 		}
+		if (Shape.Kind == ELBShapeKind::Mountains && Shape.Size.Z > 0.0)
+		{
+			Ranges.Add(&Shape);
+		}
 	}
-	// 언덕이 없어도(`height(0)`) 판 곳이 있으면 지형을 세운다 — 평평한 맵에 호수 하나.
-	if (!InSpec.bTerrain || (InSpec.TerrainHeight <= 0.0 && Diggers.Num() == 0))
+	// 언덕이 없어도(`height(0)`) 판 곳 · 산맥이 있으면 지형을 세운다 — 평평한 맵에 호수 하나.
+	if (!InSpec.bTerrain || (InSpec.TerrainHeight <= 0.0 && Diggers.Num() == 0 && Ranges.Num() == 0))
 	{
 		return TArray<float>();
 	}
@@ -1466,14 +1586,46 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 	{
 		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
 		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone
-			&& Shape.Kind != ELBShapeKind::Clear)
+			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains)
 		{
 			Solid.Add(&Shape);
 		}
 	}
+
+	/**
+	 * **가까운 모양은 칸 통에서** — 땅 칸마다 모양 전부를 훑으면 32km 맵(칸 100만 × 모양 수천)이 판을 열 때 몇 분 걸린다. 모양을 누를 거리
+	 * (`clear`, 산맥이 있으면 `ridgeclear`)만큼 키운 경계로 통(250m)에 넣고 칸은 제 통의 것만 본다. 통이 비었으면 누를 거리 밖이라 답이 같다.
+	 */
+	const double Reach = FMath::Max(InSpec.TerrainClear, Ranges.Num() > 0 ? InSpec.TerrainRidgeClear : 0.0);
+	constexpr double BinSize = 250.0;
+	const int32 BinsX = FMath::Max(1, FMath::CeilToInt(InSpec.Size.X / BinSize));
+	const int32 BinsY = FMath::Max(1, FMath::CeilToInt(InSpec.Size.Y / BinSize));
+	TArray<TArray<const FLBShape*>> Bins;
+	Bins.SetNum(BinsX * BinsY);
+	for (const FLBShape* Shape : Solid)
+	{
+		double Extent = Shape->Kind == ELBShapeKind::Actor ? (Shape->Radius > 0.0 ? Shape->Radius : 6.0) : FVector2D(Shape->Size.X, Shape->Size.Y).Size() * 0.5;
+		if (Shape->Kind == ELBShapeKind::Actor && Shape->Props.Contains(TEXT("Width")) && Shape->Props.Contains(TEXT("Length")))
+		{
+			Extent = FVector2D(FCString::Atod(*Shape->Props[TEXT("Width")]), FCString::Atod(*Shape->Props[TEXT("Length")])).Size() * 0.5;
+		}
+		Extent += Reach;
+		const int32 X0 = FMath::Clamp(FMath::FloorToInt((Shape->Center.X - Extent + Half.X) / BinSize), 0, BinsX - 1);
+		const int32 X1 = FMath::Clamp(FMath::FloorToInt((Shape->Center.X + Extent + Half.X) / BinSize), 0, BinsX - 1);
+		const int32 Y0 = FMath::Clamp(FMath::FloorToInt((Shape->Center.Y - Extent + Half.Y) / BinSize), 0, BinsY - 1);
+		const int32 Y1 = FMath::Clamp(FMath::FloorToInt((Shape->Center.Y + Extent + Half.Y) / BinSize), 0, BinsY - 1);
+		for (int32 By = Y0; By <= Y1; ++By)
+		{
+			for (int32 Bx = X0; Bx <= X1; ++Bx)
+			{
+				Bins[By * BinsX + Bx].Add(Shape);
+			}
+		}
+	}
+
 	TArray<float> Heights;
 	Heights.SetNumUninitialized(OutNX * OutNY);
-	for (int32 Y = 0; Y < OutNY; ++Y)
+	ParallelFor(OutNY, [&](int32 Y)
 	{
 		for (int32 X = 0; X < OutNX; ++X)
 		{
@@ -1481,7 +1633,9 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 			const FVector2D Q = LBTerrain::Fold(P, InSpec.Mirror) / FMath::Max(1.0, InSpec.TerrainScale);
 			float Height = static_cast<float>(InSpec.TerrainHeight) * LBTerrain::Fbm(static_cast<float>(Q.X), static_cast<float>(Q.Y), InSpec.TerrainSeed);
 			double Nearest = TNumericLimits<double>::Max();
-			for (const FLBShape* Shape : Solid)
+			const int32 Bx = FMath::Clamp(FMath::FloorToInt((P.X + Half.X) / BinSize), 0, BinsX - 1);
+			const int32 By = FMath::Clamp(FMath::FloorToInt((P.Y + Half.Y) / BinSize), 0, BinsY - 1);
+			for (const FLBShape* Shape : Bins[By * BinsX + Bx])
 			{
 				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape));
 				if (Nearest <= 0.0)
@@ -1492,6 +1646,22 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 			const double Edge = FMath::Min(Half.X - FMath::Abs(P.X), Half.Y - FMath::Abs(P.Y));
 			const float Clear = InSpec.TerrainClear > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Nearest / InSpec.TerrainClear)) : 1.f;
 			const float EdgeFade = InSpec.TerrainEdge > 0.0 ? FMath::SmoothStep(0.f, 1.f, static_cast<float>(Edge / InSpec.TerrainEdge)) : 1.f;
+			// 산 — 구역마다 능선 잡음 × 구역 안쪽 정도 × 게임 모양에서 멀어진 정도. 구역끼리 겹치면 높은 쪽.
+			double Mountain = 0.0;
+			if (Ranges.Num() > 0)
+			{
+				// 솟는 정도를 제곱 — 길가에서 오래 낮게 남아 길이 지나는 곳이 차가 넘는 고개가 된다(한 번이면 고갯길 비탈이 20°를 넘었다).
+				const double Lift = InSpec.TerrainRidgeClear > 0.0 ? FMath::Square(FMath::SmoothStep(0.0, 1.0, Nearest / InSpec.TerrainRidgeClear)) : 1.0;
+				if (Lift > 0.0)
+				{
+					const FVector2D R = LBTerrain::Fold(P, InSpec.Mirror) / InSpec.TerrainRidgeScale;
+					const double Ridge = LBTerrain::Ridged(static_cast<float>(R.X), static_cast<float>(R.Y), InSpec.TerrainSeed + 101);
+					for (const FLBShape* Range : Ranges)
+					{
+						Mountain = FMath::Max(Mountain, Range->Size.Z * LBTerrain::RangeMask(P, *Range, InSpec.TerrainSeed) * Ridge * Lift);
+					}
+				}
+			}
 			// 판 곳 — 네모 안쪽으로 기슭(깊이 × 5m)에 걸쳐 내려간다. 벽처럼 떨어지면 걸어 들어갈 수 없고, 길 찾기가 물가를 못 잇는다.
 			double Dug = 0.0;
 			for (const FLBShape* Shape : Diggers)
@@ -1507,9 +1677,9 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 					Dug = FMath::Max(Dug, Shape->Dig * FMath::SmoothStep(0.0, 1.0, Inside / Shore));
 				}
 			}
-			Heights[Y * OutNX + X] = (Height * Clear * EdgeFade - static_cast<float>(Dug)) * 100.f;
+			Heights[Y * OutNX + X] = ((Height * Clear + static_cast<float>(Mountain)) * EdgeFade - static_cast<float>(Dug)) * 100.f;
 		}
-	}
+	});
 	return Heights;
 }
 

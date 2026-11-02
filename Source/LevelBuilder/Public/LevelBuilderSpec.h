@@ -70,6 +70,12 @@ enum class ELBShapeKind : uint8
 	 * 소품 · 벽을 "문 앞 막힘" · "계단 막힘"으로 알린다. `Line`이 그 건물의 줄이라 건물 제 조각과 남의 것을 가른다.
 	 */
 	Clear,
+	/**
+	 * **산맥 구역**(`Mountains at() size(가로,세로,높이) rot()`) — 그 네모(귀퉁이를 둥글린 · 가장자리를 잡음으로 흔든) 안에 능선 잡음
+	 * (`Terrain ridgescale()`)으로 산을 올린다. 맵 전체에 산 잡음을 깔면 전선이 될 들판까지 산이 된다 — 산이 설 곳을 스펙이 정한다(32km 맵,
+	 * 2026-11-02). 게임 모양(길 · 마을) 둘레 `ridgeclear` m 안에서는 산이 낮아진다 — 길이 지나는 곳이 저절로 고개가 된다. 아무것도 막지 않는다.
+	 */
+	Mountains,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -110,7 +116,7 @@ struct LEVELBUILDER_API FLBShape
 	bool IsGeometry() const
 	{
 		return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim && Kind != ELBShapeKind::Forest
-			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear;
+			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear && Kind != ELBShapeKind::Mountains;
 	}
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }
@@ -157,6 +163,12 @@ struct LEVELBUILDER_API FLBLevelSpec
 	double TerrainCell = 5.0;
 	double TerrainClear = 18.0;
 	double TerrainEdge = 30.0;
+	/**
+	 * **산맥**(`Terrain … ridgescale(2400) ridgeclear(700)`) — `Mountains` 구역 안의 능선 크기(m)와 게임 모양에서 산이 다 솟기까지의 거리(m).
+	 * 언덕의 `clear`(수십 m)를 산에 쓰면 길가가 수백 m 절벽이 된다 — 산은 그만큼 먼 데서부터 낮아져야 비탈이 탈것이 오를 만하다.
+	 */
+	double TerrainRidgeScale = 2400.0;
+	double TerrainRidgeClear = 700.0;
 	FName TerrainMaterial;
 	/** 대칭 · 울타리까지 펼친 물건 전부. */
 	TArray<FLBShape> Shapes;

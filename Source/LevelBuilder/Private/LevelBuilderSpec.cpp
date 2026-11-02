@@ -1072,6 +1072,8 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 					else if (Key == TEXT("cell")) { Out.TerrainCell = FMath::Clamp(Nums[0], 1.0, 50.0); }
 					else if (Key == TEXT("clear")) { Out.TerrainClear = FMath::Max(0.0, Nums[0]); }
 					else if (Key == TEXT("edge")) { Out.TerrainEdge = FMath::Max(0.0, Nums[0]); }
+					else if (Key == TEXT("ridgescale")) { Out.TerrainRidgeScale = FMath::Max(100.0, Nums[0]); }
+					else if (Key == TEXT("ridgeclear")) { Out.TerrainRidgeClear = FMath::Max(0.0, Nums[0]); }
 					else { Error(FString::Printf(TEXT("`Terrain`이 모르는 `%s`"), *Key)); }
 				}
 				else if (Tokens[T].StartsWith(TEXT("mat="), ESearchCase::IgnoreCase))
@@ -1137,6 +1139,12 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Kind = ELBShapeKind::Clear;
 			Shape.Size = FVector(20.0, 20.0, 30.0);
 		}
+		else if (Kind == TEXT("mountains"))
+		{
+			// 산맥 구역 — 크기 칸 셋째가 봉우리 높이(m).
+			Shape.Kind = ELBShapeKind::Mountains;
+			Shape.Size = FVector(2000.0, 2000.0, 300.0);
+		}
 		else if (Kind == TEXT("forest"))
 		{
 			// 숲 구역 — 크기 칸이 네모(가로 · 세로), 밀도 · 빈터 · 소품은 `이름=값`(`Shape.Props`)으로 받는다.
@@ -1165,7 +1173,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		}
 		else
 		{
-			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop · Forest · NavZone)"), *Tokens[0]));
+			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop · Forest · NavZone · Mountains)"), *Tokens[0]));
 			continue;
 		}
 
