@@ -237,8 +237,10 @@ namespace LBBuild
 				++Zones;
 			}
 			else if (Spec.bNavRoads && Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z < 0.2
-				&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt")))
+				&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt"))
+				&& !Shape.Props.FindRef(TEXT("nav")).Equals(TEXT("off"), ESearchCase::IgnoreCase))
 			{
+				// `nav=off` — 거점 사이 먼 길(32km 전역은 길 띠만 2,300ha였다 — 판 중 생성이 판 내내 50ms). 무리는 길 밖을 통계로 행군한다
 				// 길 띠 — 길 폭 양옆 10m(길가 엄폐 · 차가 비켜 설 자리 — 15m였을 때 8km 맵 내비가 무거웠다).
 				const bool bAlongX = Shape.Size.X >= Shape.Size.Y;
 				const FVector2D Size = bAlongX ? FVector2D(Shape.Size.X, Shape.Size.Y + 20.0) : FVector2D(Shape.Size.X + 20.0, Shape.Size.Y);
