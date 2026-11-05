@@ -22,6 +22,8 @@ public class ForgeEditor : ModuleRules
 			// 랜드스케이프를 높이 표로(`ForgeLandscapeLibrary` — 파이썬에 없는 굽기)
 			"Landscape",
 			"PhysicsCore",
+			// 미리 깬 상자 굽기(`ForgeFractureLibrary`)
+			"GeometryCollectionEngine", "FractureEngine", "DataflowCore", "Chaos",
 			// LandscapeEdit.h가 InstancedFoliageActor.h를 끌어온다
 			"Foliage",
 			"Kismet",

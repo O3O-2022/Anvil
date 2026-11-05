@@ -37,6 +37,11 @@
 	],
 	"Plugins": [
 		{
+			"Name": "Fracture",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
+		},
+		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
 		}
