@@ -3555,9 +3555,10 @@ namespace WB
 			}
 			UWidget* ToAttach = WrapLayoutSize(Tree, Widget, Line);
 			// 스크롤이 필요하면 한 겹 더.
-			if (Line.Flags.Contains(TEXT("scroll")))
+			if (Line.Flags.Contains(TEXT("scroll")) || Line.Flags.Contains(TEXT("hscroll")))
 			{
 				UScrollBox* Scroll = NewFramePart<UScrollBox>(Tree, *(Widget->GetName() + TEXT("_Scroll")));
+				Scroll->SetOrientation(Line.Flags.Contains(TEXT("hscroll")) ? Orient_Horizontal : Orient_Vertical);
 				Scroll->AddChild(ToAttach);
 				ToAttach = Scroll;
 			}
