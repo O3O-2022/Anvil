@@ -17,7 +17,7 @@
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 
-UGeometryCollection* UForgeFractureLibrary::MakeFracturedBox(const FString& AssetPath, FVector SizeCm, int32 Pieces, int32 Seed, float SleepSeconds, float FadeSeconds)
+UGeometryCollection* UForgeFractureLibrary::MakeFracturedBox(const FString& AssetPath, FVector SizeCm, int32 Pieces, int32 Seed, float SleepSeconds, float FadeSeconds, float CenterBias, float DepthSpread)
 {
 	UStaticMesh* Cube = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	UPackage* Package = CreatePackage(*AssetPath);
@@ -51,7 +51,15 @@ UGeometryCollection* UForgeFractureLibrary::MakeFracturedBox(const FString& Asse
 	Sites.Reserve(Pieces);
 	for (int32 i = 0; i < Pieces; ++i)
 	{
-		Sites.Add(FVector(Random.FRandRange(-0.5f, 0.5f) * SizeCm.X, Random.FRandRange(-0.5f, 0.5f) * SizeCm.Y, Random.FRandRange(-0.5f, 0.5f) * SizeCm.Z));
+		FVector Site(Random.FRandRange(-0.5f, 0.5f) * SizeCm.X * FMath::Clamp(DepthSpread, 0.f, 1.f), Random.FRandRange(-0.5f, 0.5f) * SizeCm.Y, Random.FRandRange(-0.5f, 0.5f) * SizeCm.Z);
+		// 고른 씨앗은 조각이 다 비슷한 크기라 "깍둑썰기"처럼 보였다(대기열 875) — 일부를 가운데로 당겨 크기를 섞는다
+		if (CenterBias > 0.f)
+		{
+			const float Pull = FMath::Pow(Random.FRand(), CenterBias);
+			Site.Y *= Pull;
+			Site.Z *= Pull;
+		}
+		Sites.Add(Site);
 	}
 	const int32 TransformCount = Collection->NumElements(FGeometryCollection::TransformGroup);
 	FDataflowTransformSelection Selection;
