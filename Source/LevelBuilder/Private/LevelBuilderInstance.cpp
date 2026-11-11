@@ -269,6 +269,13 @@ ALevelBuilderInstance::ALevelBuilderInstance()
 	// 벽은 손님이 어디 있든 있어야 한다.
 	bAlwaysRelevant = true;
 	SetReplicateMovement(false);
+	/**
+	 * **리플레이에서 넘겨도 지우고 다시 세우지 않는다**(대기열 913 — 사용자 "리플레이볼때 시간을 뒤로 넘기면 맵 바닥이 사라짐"). 엔진은 레벨에 놓인
+	 * 복제 액터를 체크포인트를 읽을 때마다 지우고 **아키타입(= 클래스 기본값)**으로 다시 세운다 — 복제되지 않는 `SpecName` · `GroundLandscape`가
+	 * 비어, 손으로 다듬은 랜드스케이프 위에 스펙 지형(조각 15개)을 새로 지었고 사진기가 그 밑에 들어가 화면이 까맸다(Valley 시험 `maprewind`).
+	 * 넘길 때마다 맵 전체를 다시 지어 1 ~ 2초 멈추기도 했다. 이 액터는 판 중에 모양이 바뀌지 않으니 넘겨도 그대로 두면 된다.
+	 */
+	bReplayRewindable = true;
 
 	USceneComponent* Root = CreateDefaultSubobject<USceneComponent>(TEXT("Root"));
 	SetRootComponent(Root);
