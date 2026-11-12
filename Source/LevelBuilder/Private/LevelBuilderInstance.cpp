@@ -1751,15 +1751,14 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 			double IslandRise = 0.0;
 			if (Islands.Num() > 0)
 			{
+				// 솟은 높이는 섬마다 (뭍 정도 × 높이) 중 큰 것 — 큰 섬 안에 작고 높은 섬을 겹치면 언덕이 된다. 바다를 덮는 물 액터가 둘레를
+				// 누르기(`clear`)에 걸려 섬 안 언덕 잡음이 0이라, 겹치지 않으면 섬이 모두 평평한 접시였다(상점 사진 전 다듬기)
 				double Best = 0.0;
 				for (const FLBShape* Island : Islands)
 				{
 					const double M = LBIsland::Mask(*Island, P);
-					if (M > Best)
-					{
-						Best = M;
-						IslandRise = M * Island->Size.Z;
-					}
+					Best = FMath::Max(Best, M);
+					IslandRise = FMath::Max(IslandRise, M * Island->Size.Z);
 				}
 				Dug *= 1.0 - Best;
 				// 언덕 잡음의 골은 섬에서 빼 준다 — 골이 솟은 높이보다 깊으면 섬 한가운데에 바닷물 웅덩이가 생긴다
