@@ -1145,6 +1145,12 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Kind = ELBShapeKind::Mountains;
 			Shape.Size = FVector(2000.0, 2000.0, 300.0);
 		}
+		else if (Kind == TEXT("island"))
+		{
+			// 섬 — 크기 칸 셋째(또는 `h()`)가 물 위로 솟은 높이(m). 3m면 파도 · 상륙정 높이보다 높고 기슭이 완만하다.
+			Shape.Kind = ELBShapeKind::Island;
+			Shape.Size = FVector(150.0, 100.0, 3.0);
+		}
 		else if (Kind == TEXT("forest"))
 		{
 			// 숲 구역 — 크기 칸이 네모(가로 · 세로), 밀도 · 빈터 · 소품은 `이름=값`(`Shape.Props`)으로 받는다.
@@ -1173,7 +1179,7 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 		}
 		else
 		{
-			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop · Forest · NavZone · Mountains)"), *Tokens[0]));
+			Error(FString::Printf(TEXT("모르는 종류 `%s` (Level · Wall · Block · Cover · Platform · Building · Tower · Mounted · Base · Objective · Actor · Prop · Forest · NavZone · Mountains · Island)"), *Tokens[0]));
 			continue;
 		}
 

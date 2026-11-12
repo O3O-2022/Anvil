@@ -697,6 +697,49 @@ int32 ALevelBuilderInstance::SpawnGameplayActorsInternal(bool bIntoLevel)
 	return Count;
 }
 
+// ============================================================================ 섬
+
+namespace LBIsland
+{
+	/** 기슭 너비(m) — 바다 바닥에서 물 위까지. 짧으면 벽처럼 서서 상륙정이 못 대고 병사가 못 올라간다. */
+	double Shore(const FLBShape& Island)
+	{
+		const FString* Value = Island.Props.Find(TEXT("shore"));
+		return FMath::Clamp(Value ? FCString::Atod(**Value) : 40.0, 8.0, 200.0);
+	}
+
+	/**
+	 * **섬 안쪽 정도**(0 = 바다, 1 = 뭍) — `size()`가 **마른 땅**(솟은 높이 그대로인 곳)이고 기슭은 그 바깥으로 `shore` m. 기슭을 크기 안쪽에 두었더니
+	 * 작은 섬(140m)은 한가운데만 다 솟고 나머지가 비탈이라 숲이 0그루 · 건물 밑이 비었다(첫 시험). 가장자리는 잡음으로 흔든다(둥근 접시면 사람이 만든 땅이다).
+	 * 지형 높이 · 흩기(나무가 섬에 서나)가 같은 식을 써야 섬 기슭에 나무가 물에 잠기지 않는다.
+	 */
+	double Mask(const FLBShape& Island, const FVector2D& P)
+	{
+		const FVector2D Local = (P - Island.Center).GetRotated(-Island.Yaw);
+		const double HalfX = FMath::Max(1.0, Island.Size.X * 0.5);
+		const double HalfY = FMath::Max(1.0, Island.Size.Y * 0.5);
+		const double D = FVector2D(Local.X / HalfX, Local.Y / HalfY).Size();
+		const double ShoreFrac = FMath::Clamp(Shore(Island) / FMath::Min(HalfX, HalfY), 0.05, 2.0);
+		if (D >= 1.0 + ShoreFrac + 0.1)
+		{
+			return 0.0;
+		}
+		// 흔들림은 기슭 쪽으로만(안쪽 마른 땅이 깎이면 건물 밑이 빈다)
+		const double Wobble = 0.08 * FMath::Max(0.0, FMath::PerlinNoise2D(FVector2D(P.X / 90.0 + Island.Center.X * 0.013, P.Y / 90.0 - Island.Center.Y * 0.011)) + 0.5);
+		return 1.0 - FMath::SmoothStep(1.0, 1.0 + ShoreFrac, D - Wobble + 0.04);
+	}
+
+	double MaxMask(const TArray<const FLBShape*>& Islands, const FVector2D& P)
+	{
+		double Best = 0.0;
+		for (const FLBShape* Island : Islands)
+		{
+			Best = FMath::Max(Best, Mask(*Island, P));
+		}
+		return Best;
+	}
+}
+
 // ============================================================================ 소품 · 꾸미기
 
 namespace LBDress
@@ -726,9 +769,21 @@ namespace LBDress
 	 */
 	bool InDug(const TArray<const FLBShape*>& Diggers, const FVector2D& Point, double Margin)
 	{
+		// 섬이 이긴다 — 바다(판 곳) 안에 다시 올린 땅. 물가 쪽(뭍 정도 0.6 밑)은 여전히 비운다(기슭 나무가 물에 잠긴다).
+		for (const FLBShape* ShapePtr : Diggers)
+		{
+			if (ShapePtr->Kind == ELBShapeKind::Island && LBIsland::Mask(*ShapePtr, Point) > 0.6)
+			{
+				return false;
+			}
+		}
 		for (const FLBShape* ShapePtr : Diggers)
 		{
 			const FLBShape& Shape = *ShapePtr;
+			if (Shape.Kind == ELBShapeKind::Island)
+			{
+				continue;
+			}
 			const bool bRect = Shape.Kind == ELBShapeKind::Actor && Shape.Props.Contains(TEXT("Width")) && Shape.Props.Contains(TEXT("Length"));
 			const double HalfW = (bRect ? FCString::Atod(*Shape.Props[TEXT("Width")]) : Shape.Size.X) * 0.5 + Margin;
 			const double HalfL = (bRect ? FCString::Atod(*Shape.Props[TEXT("Length")]) : Shape.Size.Y) * 0.5 + Margin;
@@ -992,7 +1047,8 @@ void ALevelBuilderInstance::BuildProps()
 		TArray<const FLBShape*> Diggers;
 		for (const FLBShape& Shape : Spec.Shapes)
 		{
-			if (Shape.Dig > 0.0)
+			// 섬도 같은 목록에 — `InDug`가 섬 안이면 판 곳이 아니라고 답한다
+			if (Shape.Dig > 0.0 || Shape.Kind == ELBShapeKind::Island)
 			{
 				Diggers.Add(&Shape);
 			}
@@ -1565,6 +1621,7 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 	OutNX = OutNY = 0;
 	TArray<const FLBShape*> Diggers;
 	TArray<const FLBShape*> Ranges;
+	TArray<const FLBShape*> Islands;
 	for (const FLBShape& Shape : InSpec.Shapes)
 	{
 		if (Shape.Dig > 0.0)
@@ -1574,6 +1631,10 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 		if (Shape.Kind == ELBShapeKind::Mountains && Shape.Size.Z > 0.0)
 		{
 			Ranges.Add(&Shape);
+		}
+		if (Shape.Kind == ELBShapeKind::Island)
+		{
+			Islands.Add(&Shape);
 		}
 	}
 	// 언덕이 없어도(`height(0)`) 판 곳 · 산맥이 있으면 지형을 세운다 — 평평한 맵에 호수 하나.
@@ -1595,7 +1656,7 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 	{
 		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
 		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone
-			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains)
+			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains && Shape.Kind != ELBShapeKind::Island)
 		{
 			Solid.Add(&Shape);
 		}
@@ -1686,7 +1747,28 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 					Dug = FMath::Max(Dug, Shape->Dig * FMath::SmoothStep(0.0, 1.0, Inside / Shore));
 				}
 			}
-			Heights[Y * OutNX + X] = ((Height * Clear + static_cast<float>(Mountain)) * EdgeFade - static_cast<float>(Dug)) * 100.f;
+			// 섬 — 판 깊이를 지우고 물 위로 `h` m 올린다(섬 안의 언덕 잡음은 그대로 남아 섬이 평판이 아니다)
+			double IslandRise = 0.0;
+			if (Islands.Num() > 0)
+			{
+				double Best = 0.0;
+				for (const FLBShape* Island : Islands)
+				{
+					const double M = LBIsland::Mask(*Island, P);
+					if (M > Best)
+					{
+						Best = M;
+						IslandRise = M * Island->Size.Z;
+					}
+				}
+				Dug *= 1.0 - Best;
+				// 언덕 잡음의 골은 섬에서 빼 준다 — 골이 솟은 높이보다 깊으면 섬 한가운데에 바닷물 웅덩이가 생긴다
+				if (Height < 0.f)
+				{
+					Height *= static_cast<float>(1.0 - Best);
+				}
+			}
+			Heights[Y * OutNX + X] = ((Height * Clear + static_cast<float>(Mountain)) * EdgeFade - static_cast<float>(Dug) + static_cast<float>(IslandRise)) * 100.f;
 		}
 	});
 	return Heights;

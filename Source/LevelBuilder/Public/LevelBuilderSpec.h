@@ -76,6 +76,12 @@ enum class ELBShapeKind : uint8
 	 * 2026-11-02). 게임 모양(길 · 마을) 둘레 `ridgeclear` m 안에서는 산이 낮아진다 — 길이 지나는 곳이 저절로 고개가 된다. 아무것도 막지 않는다.
 	 */
 	Mountains,
+	/**
+	 * **섬**(`Island at() size(가로,세로) h(솟은 높이) rot() shore=40`) — 판 곳(`dig`, 바다) 안에 땅을 다시 올린다. `size`는 마른 땅(타원)이고
+	 * 기슭은 그 바깥 `shore` m에 걸쳐 바다 바닥에서 물 위 `h` m까지 완만하게 오른다(상륙정이 대고 병사가 걸어 올라가게). 가장자리는 잡음으로 흔든다. 바다는 네모(`dig`)뿐이라 섬을 만들
+	 * 길이 없었다 — 네모 바다를 여럿 이어 붙이면 섬이 네모가 된다(대기열 921). 아무것도 막지 않고, 섬 위에는 흩기(나무 · 덤불)가 다시 선다.
+	 */
+	Island,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -116,7 +122,7 @@ struct LEVELBUILDER_API FLBShape
 	bool IsGeometry() const
 	{
 		return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim && Kind != ELBShapeKind::Forest
-			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear && Kind != ELBShapeKind::Mountains;
+			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear && Kind != ELBShapeKind::Mountains && Kind != ELBShapeKind::Island;
 	}
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }
