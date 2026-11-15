@@ -1009,6 +1009,11 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 						Out.WallHeight = FMath::Max(0.0, Nums[0]);
 						Out.WallThickness = Nums.Num() >= 2 ? FMath::Max(0.05, Nums[1]) : Out.WallThickness;
 					}
+					else if (Key == TEXT("outskirts"))
+					{
+						Out.OutskirtWidth = FMath::Max(0.0, Nums[0]);
+						Out.OutskirtHeight = Nums.Num() >= 2 ? FMath::Max(0.0, Nums[1]) : 0.0;
+					}
 					else
 					{
 						Error(FString::Printf(TEXT("`Level`이 모르는 `%s`"), *Key));
@@ -1030,6 +1035,19 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 				else if (Tokens[T].StartsWith(TEXT("floor="), ESearchCase::IgnoreCase))
 				{
 					Out.FloorMaterial = FName(*Tokens[T].RightChop(6));
+				}
+				else if (Tokens[T].StartsWith(TEXT("bounds="), ESearchCase::IgnoreCase))
+				{
+					const FString Value = Tokens[T].RightChop(7);
+					Out.bOpenBounds = Value.Equals(TEXT("open"), ESearchCase::IgnoreCase);
+					if (!Out.bOpenBounds && !Value.Equals(TEXT("wall"), ESearchCase::IgnoreCase))
+					{
+						Error(FString::Printf(TEXT("bounds는 open · wall 중 하나다(`%s`)"), *Value));
+					}
+				}
+				else if (Tokens[T].StartsWith(TEXT("outskirtmat="), ESearchCase::IgnoreCase))
+				{
+					Out.OutskirtMaterial = FName(*Tokens[T].RightChop(12));
 				}
 				else if (Tokens[T].ToLower() == TEXT("nofloor"))
 				{
@@ -1624,9 +1642,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Wall.Kind = ELBShapeKind::Wall;
 			Wall.Center = Centers[Side];
 			Wall.Size = Sizes[Side];
+			Wall.bInvisible = Out.bOpenBounds;
 			Out.Shapes.Add(Wall);
 			// 울타리는 길어서 기둥을 성기게(6m) — 1km 맵 한 변에 기둥 170개면 인스턴스로 싸다.
-			if (Out.bDress)
+			if (Out.bDress && !Out.bOpenBounds)
 			{
 				LBWallTrim::Emit(Wall, 6.0, Out.Shapes);
 			}

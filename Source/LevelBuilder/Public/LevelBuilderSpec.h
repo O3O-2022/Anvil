@@ -121,6 +121,8 @@ struct LEVELBUILDER_API FLBShape
 	 * 비탈에서 한쪽이 뜨므로 10 ~ 20m 토막으로 적는다. 건물에는 쓰지 않는다(조각마다 높이가 달라 벽이 어긋난다).
 	 */
 	bool bGround = false;
+	/** 그림 없이 충돌만(보이지 않는 경계 벽 — `Level … bounds=open`). */
+	bool bInvisible = false;
 	FString MirrorName;
 	int32 MirrorTeam = INDEX_NONE;
 	/** 그리드 머티리얼 이름(`mat=Metal` — 설정의 `Materials`). 비우면 그 층의 기본값. */
@@ -150,6 +152,20 @@ struct LEVELBUILDER_API FLBLevelSpec
 	/** 울타리 높이 · 두께. 0이면 울타리 없음. */
 	double WallHeight = 0.0;
 	double WallThickness = 0.4;
+	/**
+	 * **열린 가장자리**(`Level … bounds=open`, 대기열 935) — 울타리는 충돌만 남기고 그리지 않는다(보이지 않는 경계). 큰 갈색 담이 수평선에 서서
+	 * "프로토타입" 같았고 상점 사진이 여러 장 탈락했다. 울타리 밑 가로등 · 기둥도 안 세운다. 바깥 땅도 같이 선다(`outskirts`).
+	 */
+	bool bOpenBounds = false;
+	/**
+	 * 바깥 땅 폭 · 가장 높은 산 높이(m, `outskirts(3000,250)`) — 맵 밖에 땅을 둘러 가장자리에서 낮게 이어지다 멀리서 산으로 솟는다(대기열 935 · 947 ⑤).
+	 * 0, 0(`outskirts(0)`)이면 맵 크기로 정한다(폭 = 긴 변의 0.6배, 1.2 ~ 6km · 높이 = 폭의 8%). 적기만 하면 울타리는 그대로 보인다 —
+	 * 숨기는 것은 `bounds=open`(935가 켠다). 안 적으면(-1) 바깥 땅 없음.
+	 */
+	double OutskirtWidth = -1.0;
+	double OutskirtHeight = 0.0;
+	/** 바깥 땅 재질(`outskirtmat=Grass`) — 비우면 지형 · 바닥 재질(아스팔트 · 콘크리트 · 나무 바닥 맵은 풀). */
+	FName OutskirtMaterial;
 	bool bFloor = true;
 	/** 바닥 머티리얼 이름(`Level … floor=Grass`). 비우면 설정의 바닥 기본값. */
 	FName FloorMaterial;

@@ -145,6 +145,11 @@ private:
 	int32 TerrainNY = 0;
 	void BuildTerrain();
 
+	/** 맵 밖 땅(`Level … outskirts(…)` · `bounds=open`, 대기열 935 · 947) — 조각 넷(동서남북 띠). 걸을 수 없는 겉모습뿐이지만 충돌은 있다(비행기가 산을 뚫지 않게). */
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UProceduralMeshComponent>> OutskirtChunks;
+	void BuildOutskirts();
+
 	FLBLevelSpec Spec;
 	TArray<FString> Errors;
 	bool bGameplaySpawned = false;

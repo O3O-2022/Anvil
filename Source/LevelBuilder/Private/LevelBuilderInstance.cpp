@@ -552,6 +552,7 @@ void ALevelBuilderInstance::BuildGeometry()
 	}
 	// 바닥 — 두께를 두는 이유: 얇은 판은 빠르게 구르거나 떨어질 때 뚫고 내려간다.
 	BuildTerrain();
+	BuildOutskirts();
 	// 손으로 다듬는 땅이 바닥이다 — 바닥 상자를 또 깔면 랜드스케이프를 깎아도 상자가 가린다
 	if (Spec.bFloor && !Spec.bTerrain && !GroundLandscape && BlockLayers.IsValidIndex(LBBuild::Floor))
 	{
@@ -576,7 +577,7 @@ void ALevelBuilderInstance::BuildGeometry()
 		}
 		// 서 있는 면(판 말고)은 바닥 그림 이름을 제 재질로(`Sand` → 흙벽돌).
 		const FName Material = Layer == LBBuild::Platform ? Shape.Material : Settings->VerticalMaterial(Shape.Material);
-		UInstancedStaticMeshComponent* Target = WillDressCover(Shape) ? GetMaterialLayer(Layer, TEXT("__Hidden"))
+		UInstancedStaticMeshComponent* Target = WillDressCover(Shape) || Shape.bInvisible ? GetMaterialLayer(Layer, TEXT("__Hidden"))
 			: Material.IsNone() || Material == LayerDefault(Layer) ? BlockLayers[Layer].Get() : GetMaterialLayer(Layer, Material);
 		FTransform Box = LBBuild::BoxTransform(Shape);
 		if (Shape.bGround)
@@ -1282,7 +1283,7 @@ void ALevelBuilderInstance::BuildProps()
 		}
 
 		// ---- 울타리 안쪽 — 가운데에서 바깥으로 같은 간격(양쪽이 저절로 대칭).
-		if (Settings->PerimeterProps.Num() > 0 && Spec.WallHeight > 0.0)
+		if (Settings->PerimeterProps.Num() > 0 && Spec.WallHeight > 0.0 && !Spec.bOpenBounds)
 		{
 			const double Every = Settings->PerimeterEveryMeters;
 			const double Inset = Spec.WallThickness * 0.5 + 1.2;
@@ -1920,6 +1921,156 @@ void ALevelBuilderInstance::BuildTerrain()
 		}
 	}
 	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 지형 %dx%d(칸 %.0fm, 높이 %.0fm, 씨앗 %d, 조각 %d)"), *Spec.Name, TerrainNX, TerrainNY, Cell, Spec.TerrainHeight, Spec.TerrainSeed, ChunkCount);
+}
+
+void ALevelBuilderInstance::BuildOutskirts()
+{
+	/**
+	 * 935의 원본(`Docs/기획/2.0/겉모습_935.patch`)은 랜드스케이프가 걸린 맵에서 건너뛰었는데, 게임 맵은 거의 다 랜드스케이프다(대기열 947 ⑤).
+	 * 랜드스케이프도 맵 가장자리에서 스펙 지형처럼 `edge`로 높이 0까지 눌려 구웠으니 같은 0에서 이어진다(랜드스케이프가 부품 단위로 조금 더 큰
+	 * 띠는 바깥 땅이 아직 낮아 겹쳐도 안 보인다). `outskirts(…)`만 적으면 울타리를 그대로 둔 채 바깥 땅만 선다.
+	 */
+	if (!Spec.bOpenBounds && Spec.OutskirtWidth < 0.0)
+	{
+		for (UProceduralMeshComponent* Chunk : OutskirtChunks)
+		{
+			if (Chunk)
+			{
+				Chunk->ClearAllMeshSections();
+			}
+		}
+		return;
+	}
+	const FVector2D Half = Spec.Size * 0.5;
+	// 폭 — 긴 변의 0.6배(1.2 ~ 6km). 작은 맵(120m)도 1.2km를 둘러야 수평선까지 땅이 이어진다(안개가 그 너머를 지운다)
+	const double Width = Spec.OutskirtWidth > 0.0 ? Spec.OutskirtWidth : FMath::Clamp(FMath::Max(Spec.Size.X, Spec.Size.Y) * 0.6, 1200.0, 6000.0);
+	const double Peak = Spec.OutskirtHeight > 0.0 ? Spec.OutskirtHeight : Width * 0.08;
+	// 칸 — 폭을 30칸쯤(25 ~ 150m). 맵 안쪽 변도 같은 굵기로 나눠 띠끼리 이음매 정점이 겹친다(틈 없음)
+	const double CellTarget = FMath::Clamp(Width / 30.0, 25.0, 150.0);
+	auto Axis = [Width, CellTarget](double HalfSize)
+	{
+		TArray<double> Out;
+		const int32 Outer = FMath::Max(2, FMath::CeilToInt(Width / CellTarget));
+		const int32 Inner = FMath::Max(1, FMath::CeilToInt(2.0 * HalfSize / CellTarget));
+		for (int32 I = 0; I < Outer; ++I)
+		{
+			Out.Add(-HalfSize - Width + Width * I / Outer);
+		}
+		for (int32 I = 0; I < Inner; ++I)
+		{
+			Out.Add(-HalfSize + 2.0 * HalfSize * I / Inner);
+		}
+		for (int32 I = 0; I <= Outer; ++I)
+		{
+			Out.Add(HalfSize + Width * I / Outer);
+		}
+		return Out;
+	};
+	const TArray<double> Xs = Axis(Half.X);
+	const TArray<double> Ys = Axis(Half.Y);
+	const int32 NX = Xs.Num();
+	const int32 NY = Ys.Num();
+	/**
+	 * 높이(m) — 맵 가장자리(지형이 `edge`로 0까지 눌러 둔 곳)에서 0으로 시작해 낮은 기복으로 이어지다 바깥 끝에서 산으로 솟는다. 산 높이는 큰 잡음으로
+	 * 들쭉날쭉하게(네모난 그릇처럼 보이지 않게). 씨앗은 지형과 같은 것 — 대칭 맵이라도 바깥은 대칭이 아니어도 된다(아무도 못 간다).
+	 */
+	const float Seed = static_cast<float>(Spec.TerrainSeed) * 17.31f;
+	auto Height = [&](double X, double Y)
+	{
+		const double Dx = FMath::Max(FMath::Abs(X) - Half.X, 0.0);
+		const double Dy = FMath::Max(FMath::Abs(Y) - Half.Y, 0.0);
+		const double D = FMath::Sqrt(Dx * Dx + Dy * Dy);
+		const double T = FMath::Clamp(D / (Width * 0.9), 0.0, 1.0);
+		const double Rise = FMath::Pow(FMath::SmoothStep(0.0, 1.0, T), 1.4);
+		const double Big = FMath::PerlinNoise2D(FVector2D(X / (Width * 0.45) + Seed, Y / (Width * 0.45) - Seed)) * 0.5 + 0.5;
+		const double Fine = FMath::PerlinNoise2D(FVector2D(X / (Width * 0.12) - Seed, Y / (Width * 0.12) + Seed));
+		const double Rolling = FMath::PerlinNoise2D(FVector2D(X / 180.0 + Seed, Y / 180.0)) * 6.0 * FMath::SmoothStep(0.0, 120.0, D) * (1.0 - T);
+		return (Peak * Rise * (0.3 + 0.7 * Big) * (1.0 + 0.18 * Fine) + Rolling) * 100.0;
+	};
+	TArray<float> Heights;
+	Heights.SetNumUninitialized(NX * NY);
+	for (int32 IY = 0; IY < NY; ++IY)
+	{
+		for (int32 IX = 0; IX < NX; ++IX)
+		{
+			Heights[IY * NX + IX] = static_cast<float>(Height(Xs[IX], Ys[IY]));
+		}
+	}
+	// 재질 — 바닥이 아스팔트 · 콘크리트 · 나무(실내 바닥)인 맵 둘레는 풀밭
+	FName MaterialName = !Spec.OutskirtMaterial.IsNone() ? Spec.OutskirtMaterial : !Spec.TerrainMaterial.IsNone() ? Spec.TerrainMaterial : Spec.FloorMaterial;
+	if (MaterialName.IsNone() || MaterialName == TEXT("Asphalt") || MaterialName == TEXT("Concrete") || MaterialName == TEXT("Wood") || MaterialName == TEXT("Metal"))
+	{
+		MaterialName = TEXT("Grass");
+	}
+	UMaterialInterface* Material = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName);
+	// 띠 넷 — 북 · 남은 전체 폭, 동 · 서는 그 사이. 띠마다 격자 칸 범위
+	const int32 OuterX = Xs.IndexOfByPredicate([&Half](double V) { return V >= -Half.X - 0.01; });
+	const int32 OuterY = Ys.IndexOfByPredicate([&Half](double V) { return V >= -Half.Y - 0.01; });
+	const int32 InnerX1 = NX - 1 - OuterX;
+	const int32 InnerY1 = NY - 1 - OuterY;
+	const FIntRect Bands[4] = {
+		FIntRect(0, InnerY1, NX - 1, NY - 1), FIntRect(0, 0, NX - 1, OuterY),
+		FIntRect(InnerX1, OuterY, NX - 1, InnerY1), FIntRect(0, OuterY, OuterX, InnerY1) };
+	while (OutskirtChunks.Num() < 4)
+	{
+		UProceduralMeshComponent* Chunk = NewObject<UProceduralMeshComponent>(this, *FString::Printf(TEXT("Outskirt_%d"), OutskirtChunks.Num()), RF_Transient);
+		Chunk->SetNetAddressable();
+		Chunk->SetupAttachment(GetRootComponent());
+		Chunk->bUseComplexAsSimpleCollision = true;
+		Chunk->bUseAsyncCooking = true;
+		Chunk->SetCollisionProfileName(TEXT("BlockAll"));
+		// 걸을 수 없는 곳 — 내비가 이것을 훑으면 8km 맵 둘레 수십 km²를 굽는다
+		Chunk->SetCanEverAffectNavigation(false);
+		// 먼 산이 해 그림자를 드리우면 그림자 거리 · 칸을 넓게 써야 한다(저사양) — 받기만
+		Chunk->SetCastShadow(false);
+		Chunk->RegisterComponent();
+		OutskirtChunks.Add(Chunk);
+	}
+	int32 Triangles = 0;
+	for (int32 Band = 0; Band < 4; ++Band)
+	{
+		const FIntRect R = Bands[Band];
+		const int32 W = R.Max.X - R.Min.X + 1;
+		TArray<FVector> Vertices;
+		TArray<int32> Tris;
+		TArray<FVector> Normals;
+		TArray<FVector2D> UVs;
+		for (int32 IY = R.Min.Y; IY <= R.Max.Y; ++IY)
+		{
+			for (int32 IX = R.Min.X; IX <= R.Max.X; ++IX)
+			{
+				Vertices.Add(FVector(Xs[IX] * 100.0, Ys[IY] * 100.0, Heights[IY * NX + IX]));
+				// 지형과 같은 UV(맵 남서 구석부터 4m에 1) — 가장자리에서 무늬가 이어진다
+				UVs.Add(FVector2D((Xs[IX] + Half.X) / 4.0, (Ys[IY] + Half.Y) / 4.0));
+				const int32 L = FMath::Max(0, IX - 1);
+				const int32 Rt = FMath::Min(NX - 1, IX + 1);
+				const int32 Dn = FMath::Max(0, IY - 1);
+				const int32 Up = FMath::Min(NY - 1, IY + 1);
+				const double Sx = (Xs[Rt] - Xs[L]) * 100.0;
+				const double Sy = (Ys[Up] - Ys[Dn]) * 100.0;
+				const double Gx = (Heights[IY * NX + Rt] - Heights[IY * NX + L]) / FMath::Max(Sx, 1.0);
+				const double Gy = (Heights[Up * NX + IX] - Heights[Dn * NX + IX]) / FMath::Max(Sy, 1.0);
+				Normals.Add(FVector(-Gx, -Gy, 1.0).GetSafeNormal());
+			}
+		}
+		for (int32 Y = 0; Y < R.Max.Y - R.Min.Y; ++Y)
+		{
+			for (int32 X = 0; X < R.Max.X - R.Min.X; ++X)
+			{
+				const int32 I = Y * W + X;
+				Tris.Append({ I, I + W, I + 1, I + 1, I + W, I + W + 1 });
+			}
+		}
+		Triangles += Tris.Num() / 3;
+		UProceduralMeshComponent* Chunk = OutskirtChunks[Band];
+		Chunk->CreateMeshSection(0, Vertices, Tris, Normals, UVs, TArray<FColor>(), TArray<FProcMeshTangent>(), true);
+		if (Material)
+		{
+			Chunk->SetMaterial(0, Material);
+		}
+		Chunk->UpdateBounds();
+	}
+	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 바깥 땅 폭 %.0fm · 산 %.0fm · 칸 %.0fm · 삼각형 %d(%s)"), *Spec.Name, Width, Peak, CellTarget, Triangles, *MaterialName.ToString());
 }
 
 float ALevelBuilderInstance::GetTerrainHeight(const FVector2D& LocalCm) const
