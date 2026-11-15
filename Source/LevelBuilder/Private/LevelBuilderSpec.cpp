@@ -1366,6 +1366,10 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			{
 				Shape.bNoMirror = true;
 			}
+			else if (Word == TEXT("ground"))
+			{
+				Shape.bGround = true;
+			}
 			else if (Shape.Kind == ELBShapeKind::Wall && Word == TEXT("ruin"))
 			{
 				WallBroken = 0.35;

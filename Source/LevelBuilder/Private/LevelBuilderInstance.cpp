@@ -578,7 +578,13 @@ void ALevelBuilderInstance::BuildGeometry()
 		const FName Material = Layer == LBBuild::Platform ? Shape.Material : Settings->VerticalMaterial(Shape.Material);
 		UInstancedStaticMeshComponent* Target = WillDressCover(Shape) ? GetMaterialLayer(Layer, TEXT("__Hidden"))
 			: Material.IsNone() || Material == LayerDefault(Layer) ? BlockLayers[Layer].Get() : GetMaterialLayer(Layer, Material);
-		Target->AddInstance(LBBuild::BoxTransform(Shape));
+		FTransform Box = LBBuild::BoxTransform(Shape);
+		if (Shape.bGround)
+		{
+			// 땅을 안 눌렀으니 상자를 땅으로 올린다(덮는 소품은 `BuildProps`가 제 자리 땅 높이에 따로 앉힌다)
+			Box.AddToTranslation(FVector(0.0, 0.0, GetTerrainHeight(FVector2D(Shape.Center.X * 100.0, Shape.Center.Y * 100.0))));
+		}
+		Target->AddInstance(Box);
 	}
 	/**
 	 * **내비에 다시 알린다.** 층은 비어 있을 때(생성 직후) 내비 옥트리에 등록되는데, 경계가 비어 있어 **무시된다**
@@ -1048,7 +1054,9 @@ void ALevelBuilderInstance::BuildProps()
 		for (const FLBShape& Shape : Spec.Shapes)
 		{
 			// 섬도 같은 목록에 — `InDug`가 섬 안이면 판 곳이 아니라고 답한다
-			if (Shape.Dig > 0.0 || Shape.Kind == ELBShapeKind::Island)
+			// 판 땅 없이 깐 얕은 물(삼림 호수 `Actor Water … Depth=0.5`)도 — 호수 한가운데에 나무가 서 있었다(2026-11-16 사진)
+			if (Shape.Dig > 0.0 || Shape.Kind == ELBShapeKind::Island
+				|| (Shape.Kind == ELBShapeKind::Actor && Shape.ActorKind == FName(TEXT("Water"))))
 			{
 				Diggers.Add(&Shape);
 			}
@@ -1449,10 +1457,25 @@ void ALevelBuilderInstance::BuildProps()
 					{
 						continue;
 					}
-					// 빈터 — 40m 크기의 잡음이 문턱 아래인 곳은 비운다. 가장자리로 갈수록 성기게(숲이 칼로 자른 네모가 아니게).
+					// 빈터 — 40m 크기의 잡음이 문턱 아래인 곳은 비운다.
 					const float Noise = FMath::PerlinNoise2D(FVector2D(P.X / 40.0 + NoiseOffset, P.Y / 40.0 - NoiseOffset)) * 0.5f + 0.5f;
-					const double Edge = FMath::Min(Half.X - FMath::Abs(Local.X), Half.Y - FMath::Abs(Local.Y));
-					const double EdgeThin = FMath::Clamp(Edge / 12.0, 0.25, 1.0);
+					/**
+					 * **테두리는 잡음으로 흔든 둥근 덩어리**(사용자 2026-11-16 "나무가 네모 영역 안에 있어 부자연스러움 — 노이즈로 자연스럽게").
+					 * 예전엔 네모 가장자리 12m만 성기게 해서 위에서 보면 네모 숲이 줄지어 있었다. 둥근 네모(지수 2.5) 거리를 구역 크기 60% 크기의 잡음으로
+					 * 0.55 ~ 1.0 사이에서 흔들어 경계를 정하고, 경계 안쪽 15%는 성기게(나무가 듬성듬성 빠져나간 숲 가장자리). 구역 네모는 이제 "이 안 어딘가"다.
+					 */
+					const double NX = FMath::Abs(Local.X) / FMath::Max(Half.X, 1.0);
+					const double NY = FMath::Abs(Local.Y) / FMath::Max(Half.Y, 1.0);
+					const double Round = FMath::Pow(FMath::Pow(NX, 2.5) + FMath::Pow(NY, 2.5), 1.0 / 2.5);
+					const double Warp = FMath::Min(Half.X, Half.Y) * 0.6 + 1.0;
+					const double Wobble = FMath::PerlinNoise2D(FVector2D(P.X / Warp - NoiseOffset * 0.37, P.Y / Warp + NoiseOffset * 0.61)) * 0.5 + 0.5;
+					const double Fine = FMath::PerlinNoise2D(FVector2D(P.X / 9.0 + NoiseOffset, P.Y / 9.0)) * 0.08;
+					const double Boundary = 0.55 + 0.45 * Wobble + Fine;
+					if (Round > Boundary)
+					{
+						continue;
+					}
+					const double EdgeThin = FMath::Clamp((Boundary - Round) / 0.15, 0.2, 1.0);
 					if (Noise < Gaps || Random.FRand() > EdgeThin)
 					{
 						continue;
@@ -1657,7 +1680,7 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
 		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone
 			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains && Shape.Kind != ELBShapeKind::Island
-			&& Shape.Kind != ELBShapeKind::Patch)
+			&& Shape.Kind != ELBShapeKind::Patch && !Shape.bGround)
 		{
 			Solid.Add(&Shape);
 		}

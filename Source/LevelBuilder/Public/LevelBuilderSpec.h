@@ -115,6 +115,12 @@ struct LEVELBUILDER_API FLBShape
 	double Dig = 0.0;
 	/** 대칭에서 뺀다. */
 	bool bNoMirror = false;
+	/**
+	 * **땅을 따라 앉는다**(`ground`, 대기열 947) — 둘레 땅을 높이 0으로 누르지 않고, 상자를 제 가운데 땅 높이만큼 올린다. 들판의 산울타리 ·
+	 * 돌담 · 엄폐처럼 언덕 위에 놓일 짧은 모양에. 안 쓰면 모양 둘레 `clear` m가 0으로 눌려 언덕 위에서 지름 백 m 웅덩이가 팼다. 긴 모양은
+	 * 비탈에서 한쪽이 뜨므로 10 ~ 20m 토막으로 적는다. 건물에는 쓰지 않는다(조각마다 높이가 달라 벽이 어긋난다).
+	 */
+	bool bGround = false;
 	FString MirrorName;
 	int32 MirrorTeam = INDEX_NONE;
 	/** 그리드 머티리얼 이름(`mat=Metal` — 설정의 `Materials`). 비우면 그 층의 기본값. */
