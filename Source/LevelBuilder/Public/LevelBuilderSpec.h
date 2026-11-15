@@ -82,6 +82,12 @@ enum class ELBShapeKind : uint8
 	 * 길이 없었다 — 네모 바다를 여럿 이어 붙이면 섬이 네모가 된다(대기열 921). 아무것도 막지 않고, 섬 위에는 흩기(나무 · 덤불)가 다시 선다.
 	 */
 	Island,
+	/**
+	 * **땅 재질 패치**(`Patch at() size(가로,세로) rot() mat=Dirt edge=6`, 대기열 947) — 밭 · 흙 · 마른 풀 · 바퀴 자국. 판에서는 아무것도 안 한다:
+	 * 랜드스케이프를 구울 때(`cb_make_landscape.py`, 다시 굽지 않고 칠만 `--paint`) 그 칠 층을 칠한다 — 그리기 비용 0. 땅을 안 누르고
+	 * 막지도 않는다(상자 판으로 깔면 둘레 땅이 눌려 언덕마다 평평한 마당이 생긴다).
+	 */
+	Patch,
 };
 
 /** 물건 하나. 길이는 전부 미터, 각은 도. */
@@ -122,7 +128,8 @@ struct LEVELBUILDER_API FLBShape
 	bool IsGeometry() const
 	{
 		return Kind != ELBShapeKind::Actor && Kind != ELBShapeKind::Prop && Kind != ELBShapeKind::Trim && Kind != ELBShapeKind::Forest
-			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear && Kind != ELBShapeKind::Mountains && Kind != ELBShapeKind::Island;
+			&& Kind != ELBShapeKind::NavZone && Kind != ELBShapeKind::Clear && Kind != ELBShapeKind::Mountains && Kind != ELBShapeKind::Island
+			&& Kind != ELBShapeKind::Patch;
 	}
 	/** 윗면 높이(미터). */
 	double Top() const { return Z + Size.Z; }

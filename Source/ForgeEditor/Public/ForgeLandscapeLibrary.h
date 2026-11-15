@@ -36,6 +36,20 @@ public:
 	static ALandscape* CreateLandscape(UObject* WorldContext, FVector Corner, float QuadCm, int32 QuadsPerComponent, int32 ComponentsX, int32 ComponentsY,
 		const TArray<float>& HeightsCm, UMaterialInterface* Material, const TArray<ULandscapeLayerInfoObject*>& Layers, int32 FillLayer);
 
+	/**
+	 * 칠 층 하나를 정점 네모(`X1,Y1` ~ `X2,Y2`, 랜드스케이프 정점 좌표)에 칠한다 — `Alpha`는 줄마다 X, 0 ~ 255. 지금 칠과 큰 쪽을 쓰고 다른 층은
+	 * 그만큼 줄인다(무게 합 1). 0인 곳은 그대로라 패치 둘레를 넓게 줘도 된다. 대기열 947(땅 재질 패치 — `cb_make_landscape.py --paint`).
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Landscape")
+	static bool PaintLayerAlpha(AActor* Landscape, ULandscapeLayerInfoObject* Layer, int32 X1, int32 Y1, int32 X2, int32 Y2, const TArray<uint8>& Alpha);
+
+	/**
+	 * 칠 층 하나의 무게를 **그대로** 넣는다(다른 층을 안 줄인다) — 정점마다 모든 층의 합이 255가 되게 부른 쪽이 나눠 준다. 규칙으로 계산한
+	 * 무게 그림(비탈 · 길 · 마당 · 물가 · 잡음)을 한꺼번에 넣을 때(대기열 947 ⑥). 층을 차례로 덧칠하면 뒤 층이 앞 층을 깎아 차례가 결과를 바꿨다.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Landscape")
+	static bool SetLayerWeight(AActor* Landscape, ULandscapeLayerInfoObject* Layer, int32 X1, int32 Y1, int32 X2, int32 Y2, const TArray<uint8>& Weight);
+
 	/** 진단 — 부품마다 칠 층 할당(층 이름) · 무게 그림 수 · 재질 인스턴스 수, 랜드스케이프의 목표 층. 땅이 검게 나오면(무게 0) 여기부터. */
 	UFUNCTION(BlueprintCallable, Category = "Forge|Landscape")
 	static FString DescribeLandscape(AActor* Landscape);

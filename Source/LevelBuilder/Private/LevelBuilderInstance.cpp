@@ -1656,7 +1656,8 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 	{
 		// 숲 구역도 뺀다 — 숲은 언덕을 덮어야 숲이다. 누르면 숲마다 평평한 운동장이 생긴다.
 		if (Shape.Kind != ELBShapeKind::Prop && Shape.Kind != ELBShapeKind::Trim && Shape.Kind != ELBShapeKind::Forest && Shape.Kind != ELBShapeKind::NavZone
-			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains && Shape.Kind != ELBShapeKind::Island)
+			&& Shape.Kind != ELBShapeKind::Clear && Shape.Kind != ELBShapeKind::Mountains && Shape.Kind != ELBShapeKind::Island
+			&& Shape.Kind != ELBShapeKind::Patch)
 		{
 			Solid.Add(&Shape);
 		}

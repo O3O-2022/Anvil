@@ -1157,6 +1157,12 @@ bool FLevelBuilderParser::Parse(const FString& Text, FLBLevelSpec& Out, TArray<F
 			Shape.Kind = ELBShapeKind::Forest;
 			Shape.Size = FVector(40.0, 40.0, 0.0);
 		}
+		else if (Kind == TEXT("patch"))
+		{
+			// 땅 재질 패치 — 판에서는 아무것도 안 한다(랜드스케이프 굽기가 칠한다). 읽기만 해서 오류 줄이 안 나게.
+			Shape.Kind = ELBShapeKind::Patch;
+			Shape.Size = FVector(20.0, 20.0, 0.0);
+		}
 		else if (Kind == TEXT("prop"))
 		{
 			// 소품 — 첫 낱말이 설정 `Props`의 이름, 크기 칸은 배율(1 = 모델 그대로).

@@ -110,6 +110,66 @@ ALandscape* UForgeLandscapeLibrary::CreateLandscape(UObject* WorldContext, FVect
 	return Landscape;
 }
 
+bool UForgeLandscapeLibrary::PaintLayerAlpha(AActor* Actor, ULandscapeLayerInfoObject* Layer, int32 X1, int32 Y1, int32 X2, int32 Y2, const TArray<uint8>& Alpha)
+{
+	ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Actor);
+	ULandscapeInfo* Info = Proxy ? Proxy->GetLandscapeInfo() : nullptr;
+	if (!Info || !Layer || X2 < X1 || Y2 < Y1 || Alpha.Num() != (X2 - X1 + 1) * (Y2 - Y1 + 1))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ForgeLandscape] 칠하기 인자가 틀렸다(%d,%d ~ %d,%d · 값 %d개)"), X1, Y1, X2, Y2, Alpha.Num());
+		return false;
+	}
+	// 정점 범위를 랜드스케이프 안으로 — 맵 가장자리 패치가 밖으로 나가도 안쪽만 칠한다
+	int32 MinX = 0, MinY = 0, MaxX = 0, MaxY = 0;
+	if (!Info->GetLandscapeExtent(MinX, MinY, MaxX, MaxY))
+	{
+		return false;
+	}
+	const int32 CX1 = FMath::Max(X1, MinX);
+	const int32 CY1 = FMath::Max(Y1, MinY);
+	const int32 CX2 = FMath::Min(X2, MaxX);
+	const int32 CY2 = FMath::Min(Y2, MaxY);
+	if (CX2 < CX1 || CY2 < CY1)
+	{
+		return false;
+	}
+	// 0인 곳은 이미 있는 칠을 그대로 둔다 — 지금 값을 읽어 큰 쪽을 쓴다(패치 둘이 겹치거나 손으로 칠한 곳)
+	const int32 W = CX2 - CX1 + 1;
+	const int32 H = CY2 - CY1 + 1;
+	TArray<uint8> Data;
+	Data.SetNumZeroed(W * H);
+	FLandscapeEditDataInterface Edit(Info);
+	int32 RX1 = CX1, RY1 = CY1, RX2 = CX2, RY2 = CY2;
+	Edit.GetWeightData(Layer, RX1, RY1, RX2, RY2, Data.GetData(), 0);
+	for (int32 Y = CY1; Y <= CY2; ++Y)
+	{
+		for (int32 X = CX1; X <= CX2; ++X)
+		{
+			uint8& Out = Data[(Y - CY1) * W + (X - CX1)];
+			Out = FMath::Max(Out, Alpha[(Y - Y1) * (X2 - X1 + 1) + (X - X1)]);
+		}
+	}
+	Edit.SetAlphaData(Layer, CX1, CY1, CX2, CY2, Data.GetData(), 0, ELandscapeLayerPaintingRestriction::None);
+	Edit.Flush();
+	Proxy->PostEditChange();
+	return true;
+}
+
+bool UForgeLandscapeLibrary::SetLayerWeight(AActor* Actor, ULandscapeLayerInfoObject* Layer, int32 X1, int32 Y1, int32 X2, int32 Y2, const TArray<uint8>& Weight)
+{
+	ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Actor);
+	ULandscapeInfo* Info = Proxy ? Proxy->GetLandscapeInfo() : nullptr;
+	if (!Info || !Layer || X2 < X1 || Y2 < Y1 || Weight.Num() != (X2 - X1 + 1) * (Y2 - Y1 + 1))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ForgeLandscape] 무게 넣기 인자가 틀렸다(%d,%d ~ %d,%d · 값 %d개)"), X1, Y1, X2, Y2, Weight.Num());
+		return false;
+	}
+	FLandscapeEditDataInterface Edit(Info);
+	Edit.SetAlphaData(Layer, X1, Y1, X2, Y2, Weight.GetData(), 0, ELandscapeLayerPaintingRestriction::None, false, false);
+	Edit.Flush();
+	return true;
+}
+
 FString UForgeLandscapeLibrary::DescribeLandscape(AActor* Actor)
 {
 	ALandscapeProxy* Proxy = Cast<ALandscapeProxy>(Actor);
