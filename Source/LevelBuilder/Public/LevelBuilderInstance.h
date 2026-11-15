@@ -44,7 +44,8 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level Builder")
 	bool bSpawnGameplayActors = true;
 
-	UFUNCTION(CallInEditor, Category = "Level Builder")
+	/** 스펙 파일을 다시 읽어 세운다. 파이썬에서도(`cb_rebake_gameplay.py` — 에디터는 맵에 저장된 글자가 있으면 파일을 안 읽어 옛 스펙으로 굳혔다). */
+	UFUNCTION(CallInEditor, BlueprintCallable, Category = "Level Builder")
 	void Reload();
 
 	/**
