@@ -236,9 +236,12 @@ namespace LBBuild
 				AddBounds(Shape.Center, FVector2D(Shape.Size.X, Shape.Size.Y), Shape.Yaw);
 				++Zones;
 			}
-			else if (Spec.bNavRoads && Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z < 0.2
-				&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt"))
-				&& !Shape.Props.FindRef(TEXT("nav")).Equals(TEXT("off"), ESearchCase::IgnoreCase))
+			else if (Spec.bNavRoads && !Shape.Props.FindRef(TEXT("nav")).Equals(TEXT("off"), ESearchCase::IgnoreCase)
+				&& ((Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z < 0.2
+					&& (Shape.Material == TEXT("Dirt") || Shape.Material == TEXT("Asphalt")))
+					// 흙길은 부품 없이 땅 칠(`Patch … road=dirt`, 대기열 955 — 사용자 "흙길은 그냥 페인팅으로 하고 파트는 빼버려"). 길 띠 내비는 그대로 —
+					// 빠지면 Borderland · Ironpass · Theater의 AI가 흙길로 못 다닌다. 밭 사이 갈래 자국(`road=` 없는 Patch)은 길이 아니다(내비 무게)
+					|| (Shape.Kind == ELBShapeKind::Patch && Shape.Props.Contains(TEXT("road")))))
 			{
 				// `nav=off` — 거점 사이 먼 길(32km 전역은 길 띠만 2,300ha였다 — 판 중 생성이 판 내내 50ms). 무리는 길 밖을 통계로 행군한다
 				// 길 띠 — 길 폭 양옆 10m(길가 엄폐 · 차가 비켜 설 자리 — 15m였을 때 8km 맵 내비가 무거웠다).
@@ -2003,6 +2006,20 @@ void ALevelBuilderInstance::BuildOutskirts()
 		MaterialName = TEXT("Grass");
 	}
 	UMaterialInterface* Material = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName);
+	/**
+	 * 바깥 땅 재질(`M_CB_Outskirt2`)은 맵 가장자리에서 마른 풀 얼룩을 0에서 살린다 — 맵 안 칠은 가장자리 띠에서 순수 풀로 잦아드니 경계 양쪽이 같은 색
+	 * (대기열 955 — 사용자 "페인팅은 좋은데 그 뒷배경 랜드스케이프랑 이어지지 않아"). 그 값이 없는 재질(옛 풀 · 모래)에는 넣어도 아무 일 없다.
+	 */
+	if (Material)
+	{
+		UMaterialInstanceDynamic* Dynamic = UMaterialInstanceDynamic::Create(Material, this);
+		const FVector Origin = GetActorLocation();
+		Dynamic->SetScalarParameterValue(TEXT("MapCenterX"), Origin.X);
+		Dynamic->SetScalarParameterValue(TEXT("MapCenterY"), Origin.Y);
+		Dynamic->SetScalarParameterValue(TEXT("MapHalfX"), Spec.Size.X * 50.0);
+		Dynamic->SetScalarParameterValue(TEXT("MapHalfY"), Spec.Size.Y * 50.0);
+		Material = Dynamic;
+	}
 	// 띠 넷 — 북 · 남은 전체 폭, 동 · 서는 그 사이. 띠마다 격자 칸 범위
 	const int32 OuterX = Xs.IndexOfByPredicate([&Half](double V) { return V >= -Half.X - 0.01; });
 	const int32 OuterY = Ys.IndexOfByPredicate([&Half](double V) { return V >= -Half.Y - 0.01; });
