@@ -46,6 +46,24 @@ Anvil knows nothing about your game. It finds classes by reflection, and everyth
 
 Nothing needs all four. Use the console and the request file alone if that's all you want.
 
+## New: tools moved in from a shipping game (2026-11)
+
+These grew inside the game this plugin was built for and are now game-agnostic parts of Forge.
+
+| Area | What | How |
+| --- | --- | --- |
+| UI | **UI Live** — save a `.layout`, the running game rebuilds that widget in ~0.1 s (no WBP rebuild, no restart) | `forge.py uilive WBP_X` · `Forge.UILive` — [UI Live](#ui-live-edit-a-spec-see-it-at-once) |
+| UI | **One rule set** for spec lines and slot values, shared by the bake and the live preview (baked = preview, max 1 px noise) | `ForgeUILive/Public/ForgeLayoutRules.h` |
+| UI | **Bake once, guarded** — refuses WBPs that were hand-edited in the designer | `forge.py uibake` · `forge.py guard` · `forge_guard.py` |
+| UI | Screenshot contact sheet (rows × resolutions) | `forge.contact_sheet()` |
+| Levels | **Plan view** of a spec without the editor (mirrors unfolded, forests · roads · cover · objectives) | `forge.py level plot <spec>` |
+| Levels | **Cover gaps** — every *step* m along the lines between objectives, is there cover within *reach* m? | `forge.py level gaps <spec> --reach=60 --step=300` |
+| Levels | **Fill the empty field**: cover clusters on the gaps · forests of uneven spacing · hedgerow/stone-wall field networks with dirt tracks | `level fill-cover` · `level forests` · `level fields` (each rewrites only its own `# @…-begin/-end` block; deterministic) |
+| Levels | Dirt-road parts → ground paint (`Patch … road=dirt`, still a road for navigation) | `forge.py level roads <spec…>` |
+| Levels | **Bake a spec into a real map** (movable daylight, one Level Builder instance, gameplay actors saved in the map); never overwrites without `--force`/`--backup` | `forge.py level make <spec>` |
+| Levels | **Re-bake gameplay actors** from the current spec, skipping maps where actors look hand-moved; move / remove one kind of baked actor | `level rebake` · `level move` · `level remove` |
+| Hooks | Game-only parts stay in the game: preview data, theme, `style=` at runtime (`FForgeUILive::Hooks()`); prop names the generators write (`Config/Levels/LevelTools.json`); lighting presets, PlayerStart, game mode (`forge_levels.make_level(…, lighting=, after_bake=, game_mode=)`) | — |
+
 ## What's new in 2.0
 
 | | |

@@ -45,6 +45,19 @@ python Plugins/Forge/Tools/forge.py uibake WBP_X          # 다 고친 뒤 한 �
 - 개발 전용 모듈(`DeveloperTool`) — 게임 모듈은 `Target.bBuildDeveloperTools`일 때만 기대고, 갈고리(`FForgeUILive::Hooks()`)는 `#if WITH_FORGE_UILIVE` 안에
 - 감시는 `forge.py build`가 오면 엔진을 내렸다가 빌드 뒤 같은 창으로 돌아온다. 기록 `Saved/Forge/UILive/`(`events.txt` · `engine.log` · `supervisor.log`)
 
+## 레벨 스펙 · 맵 — `forge.py level`
+
+```bash
+python Plugins/Forge/Tools/forge.py level plot <스펙>               # 배치도 PNG(엔진 없이) → Saved/LevelBuilder/
+python Plugins/Forge/Tools/forge.py level gaps <스펙>               # 거점 사이 300m마다 60m 안 엄폐 — 빈 점이 있으면 fill-cover
+python Plugins/Forge/Tools/forge.py level fill-cover|forests|fields <스펙> [--dry]   # 제 `# @…-begin/-end` 칸만 다시 쓴다
+python Plugins/Forge/Tools/forge.py level make <스펙> [--force|--backup]           # 스펙 → 맵(있으면 안 덮음)
+python Plugins/Forge/Tools/forge.py level rebake <맵> [--check]     # 스펙을 고친 뒤 게임 액터만 다시 굳힌다(맵 통째 --force는 손질을 지운다)
+```
+
+- 생성기가 쓰는 소품 이름은 프로젝트 것 — `Config/Levels/LevelTools.json`(rock · bush · tree_broad · tree_pine · solid_props · blocking_props)
+- 맵마다 빛 · PlayerStart · 게임 모드 같은 게임 것은 감싸는 스크립트가 `forge_levels.make_level(…, lighting=, after_bake=, game_mode=)`로 건다
+
 **노드를 고친 뒤에는 반드시 `BP.Compile` → `BP.Save`.** 저장 안 하면 에디터를 닫을 때 사라진다. 고친 뒤 `BP.Nodes`로 다시 찍어 확인한다.
 
 ## 함정

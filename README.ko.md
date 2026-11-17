@@ -41,6 +41,24 @@ Anvil은 게임을 모른다. 클래스는 리플렉션으로 찾고, 게임에 
 
 넷을 다 쓸 필요는 없다. 콘솔과 부탁 파일만 써도 된다.
 
+## 새 기능: 출시 게임에서 옮겨 온 도구(2026-11)
+
+이 플러그인을 만든 게임 안에서 자란 것들을, 게임을 모르는 Forge 기능으로 옮겼다.
+
+| 분야 | 무엇 | 쓰는 법 |
+| --- | --- | --- |
+| UI | **UI Live** — `.layout`을 저장하면 떠 있는 게임의 그 위젯이 0.1초 안에 다시 짜인다(WBP 다시 만들기 · 게임 다시 띄우기 없음) | `forge.py uilive WBP_X` · `Forge.UILive` — [UI Live](#ui-live-명세를-고치면-바로-보인다) |
+| UI | 명세 한 줄 · 칸 값 **규칙 한 벌** — 굽기와 미리보기가 같이 쓴다(구운 것 = 미리보기, 픽셀 차 1) | `ForgeUILive/Public/ForgeLayoutRules.h` |
+| UI | **한 번에 굽기 + 문지기** — 디자이너에서 손본 WBP는 거절 | `forge.py uibake` · `forge.py guard` · `forge_guard.py` |
+| UI | 사진 한 장 모음(줄 × 해상도) | `forge.contact_sheet()` |
+| 레벨 | 에디터 없이 스펙 **배치도**(대칭 펼침 · 숲 · 길 · 엄폐 · 거점) | `forge.py level plot <스펙>` |
+| 레벨 | **엄폐 간격** — 거점 사이 줄을 step m마다 찍어 reach m 안에 엄폐가 있나 | `forge.py level gaps <스펙> --reach=60 --step=300` |
+| 레벨 | **빈 들판 채우기**: 빈 점에 엄폐 무리 · 간격이 제각각인 숲 · 산울타리 · 돌담 밭둑 그물과 흙길 | `level fill-cover` · `level forests` · `level fields`(저마다 제 `# @…-begin/-end` 칸만 다시 씀, 다시 돌려도 같음) |
+| 레벨 | 흙길 부품 → 땅 칠(`Patch … road=dirt`, 길 내비는 그대로) | `forge.py level roads <스펙…>` |
+| 레벨 | **스펙을 진짜 맵으로 굳히기**(움직이는 낮빛 · 레벨 빌더 하나 · 게임 액터를 맵에 저장) — `--force` · `--backup` 없이는 안 덮음 | `forge.py level make <스펙>` |
+| 레벨 | 지금 스펙으로 **게임 액터 다시 굳히기**(손으로 옮긴 것 같으면 건너뜀) · 굳힌 액터 한 종류 옮기기 · 지우기 | `level rebake` · `level move` · `level remove` |
+| 갈고리 | 게임만 아는 것은 게임에: 미리보기 내용 · 테마 · 런타임 `style=`(`FForgeUILive::Hooks()`), 생성기가 쓰는 소품 이름(`Config/Levels/LevelTools.json`), 맵마다 빛 · PlayerStart · 게임 모드(`forge_levels.make_level(…, lighting=, after_bake=, game_mode=)`) | — |
+
 ## 2.0에서 새로 생긴 것
 
 | | |

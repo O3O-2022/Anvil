@@ -16,6 +16,10 @@
     python Plugins/Forge/Tools/forge.py uibake WBP_X [--overwrite] bake the specs into the WBP assets (hand-edited WBPs are refused)
     python Plugins/Forge/Tools/forge.py guard status|mark|unmark|accept [WBP…]   the hand-edited guard (forge_guard.py)
 
+  Level Builder:
+    python Plugins/Forge/Tools/forge.py level plot|gaps|fill-cover|forests|fields|roads <spec> [opts]   engine-free spec tools
+    python Plugins/Forge/Tools/forge.py level make|rebake|move|remove <spec|map> [opts]                bake specs into maps (headless editor)
+
 Standard library only (Python 3.8+). Finds things instead of hard-coding paths — the same command works on every machine:
 engine = `FORGE_UE_ROOT` → the `.uproject` EngineAssociation in the registry (launcher installs + source builds) → common folders on
 every drive; project = nearest `*.uproject` above the current folder (or `FORGE_PROJECT`).
@@ -710,7 +714,52 @@ def cmd_guard(project, args):
     sys.exit(forge_guard.main(args))
 
 
-COMMANDS = {"env": cmd_env, "build": cmd_build, "run": cmd_run, "py": cmd_py, "uilive": cmd_uilive, "uibake": cmd_uibake, "guard": cmd_guard}
+# ========================================================================================================== Level Builder 도구
+# 엔진 없이 스펙(`Config/Levels/*.lvl`)을 읽고 쓰는 도구(`Tools/Levels/`)와, 에디터에서 맵을 굳히는 도구(`Tools/Editor/forge_levels.py`)를 한 입구로.
+LEVEL_TOOLS = {
+    "plot": "plot_spec.py",              # 위에서 본 배치도 PNG(matplotlib)
+    "gaps": "cover_gaps.py",             # 거점 사이 step m마다 reach m 안에 엄폐가 있나
+    "fill-cover": "fill_field_cover.py",  # 빈 점에 엄폐 무리(땅을 안 누르는 소품 · 작은 숲)
+    "forests": "fill_forests.py",        # 빈 들판에 간격이 제각각인 숲
+    "fields": "field_network.py",        # 싸움 띠를 밭둑 그물(산울타리 · 돌담 · 흙길 칠)로
+    "roads": "dirt_roads_to_paint.py",   # 흙길 부품 → 땅 칠(Patch road=dirt)
+}
+LEVEL_EDITOR = ("make", "rebake", "move", "remove")
+
+
+def cmd_level(project, args):
+    """
+    `level <verb> …` — Level Builder helpers.
+      engine-free:  plot <spec…> · gaps <spec> [--reach=60 --step=300] · fill-cover <spec> · forests <spec> [--cell=450 --keep=0.7 --dry] ·
+                    fields <spec> [--band=160 --field=120 --walls --style=hedge|stone|sand --dry] · roads <spec…> [--dry]
+      editor:       make <spec…> [--force|--backup] [--dest=/Game/Levels] · rebake <map…> [--check] [--old=<folder>] ·
+                    move <map> <class word> <x m> <y m> … · remove <map> <class word> …        (headless editor, one run)
+    Prop names the generators write come from `Config/Levels/LevelTools.json` (see Tools/Levels/lvl_project.py).
+    """
+    if not args or (args[0] not in LEVEL_TOOLS and args[0] not in LEVEL_EDITOR):
+        sys.exit(cmd_level.__doc__)
+    here = os.path.dirname(os.path.abspath(__file__))
+    env = dict(os.environ, FORGE_PROJECT=project)
+    if args[0] in LEVEL_TOOLS:
+        sys.exit(subprocess.run([sys.executable, os.path.join(here, "Levels", LEVEL_TOOLS[args[0]])] + args[1:], env=env).returncode)
+    script = os.path.join(here, "Editor", "forge_levels.py").replace("\\", "/")
+    engine = find_engine(project)
+    cmd = [editor_exe(engine, True), project, "-run=pythonscript", f"-script={' '.join([script] + args)}", "-unattended", "-nosplash", "-nullrhi"]
+    # 헤드리스 에디터는 파이프로 나갈 때 시스템 코드 페이지로 쓴다(UTF-8로 읽으면 한글이 ?로) — 기본 인코딩으로 읽는다
+    proc = subprocess.run(cmd + editor_flags(), capture_output=True, text=True, errors="replace")
+    seen = set()
+    for out in (proc.stdout or "").splitlines():
+        line = out.split("LogPython: ")[-1]
+        # 줄마다 두 번 나온다(로그 + 콘솔 메아리) — 한 번만
+        if ("[ForgeLevels]" in out or ("Error: " in out and "LogPython" in out)) and line not in seen:
+            seen.add(line)
+            say(line)
+    # 엔진의 종료 코드는 상관없는 오류 줄(플러그인 경고 등)로도 1이 된다 — 판정은 위 줄로
+    sys.exit(0 if proc.stdout else 1)
+
+
+COMMANDS = {"env": cmd_env, "build": cmd_build, "run": cmd_run, "py": cmd_py, "uilive": cmd_uilive, "uibake": cmd_uibake, "guard": cmd_guard,
+            "level": cmd_level}
 
 if __name__ == "__main__":
     if len(sys.argv) < 2 or sys.argv[1] not in COMMANDS:
