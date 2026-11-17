@@ -30,6 +30,21 @@ WB.AutoAll <접두어> · WB.RelayoutAll · WB.CheckAll · WB.ShotPie <접두어
 LB.Check <이름|all> · LB.Build <이름>
 ```
 
+## UI 배치 고치기 — UI Live(늘 이쪽부터)
+
+위젯 배치(`Config/UI/<C++ 부모>.layout`)를 고칠 때는 WBP를 다시 입히고 게임을 새로 띄우지 않는다. 게임 하나를 띄워 두고 저장마다 0.1초에 다시 짜인다:
+
+```bash
+python Plugins/Forge/Tools/forge.py uilive WBP_X          # 엔진이 없으면 띄우고(처음 35 ~ 65초) 연다 · --live = 게임이 띄운 것 · --raw = 구운 WBP 그대로
+python Plugins/Forge/Tools/forge.py uilive shot --res 1920x1080,2560x1600   # 사진 → Saved/UILive/ (해상도가 정말 바뀐 뒤 찍는다)
+python Plugins/Forge/Tools/forge.py uibake WBP_X          # 다 고친 뒤 한 번 굽는다 — 손본 WBP는 거절(`forge.py guard status`)
+```
+
+- 미리보기와 굽기는 같은 규칙 함수(`ForgeUILive/Public/ForgeLayoutRules.h`)를 쓴다 — 칸 규칙을 고치면 거기만 고친다
+- `uibake`가 거절하면 **덮지 않는다**: 손본 목록(`Config/UI/HandEdited.txt`) · 구운 뒤 에디터에서 저장됨 · 기록 없음. 손본 적 없음을 확인했을 때만 `--overwrite`
+- 개발 전용 모듈(`DeveloperTool`) — 게임 모듈은 `Target.bBuildDeveloperTools`일 때만 기대고, 갈고리(`FForgeUILive::Hooks()`)는 `#if WITH_FORGE_UILIVE` 안에
+- 감시는 `forge.py build`가 오면 엔진을 내렸다가 빌드 뒤 같은 창으로 돌아온다. 기록 `Saved/Forge/UILive/`(`events.txt` · `engine.log` · `supervisor.log`)
+
 **노드를 고친 뒤에는 반드시 `BP.Compile` → `BP.Save`.** 저장 안 하면 에디터를 닫을 때 사라진다. 고친 뒤 `BP.Nodes`로 다시 찍어 확인한다.
 
 ## 함정

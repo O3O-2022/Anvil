@@ -16,6 +16,8 @@ public class WidgetBuilderEditor : ModuleRules
 			"UnrealEd",
 			// 창 글자 언어 표(FForgeLang)
 			"ForgeData",
+			// 명세 한 줄 규칙(`ForgeLayoutRules.h`) — 떠 있는 미리보기(UI Live)와 같은 함수로 굽는다
+			"ForgeUILive",
 			"UMG",
 			"UMGEditor",
 			"Slate",

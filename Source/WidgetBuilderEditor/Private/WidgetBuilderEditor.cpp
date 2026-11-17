@@ -84,6 +84,8 @@
 DEFINE_LOG_CATEGORY_STATIC(LogWidgetBuilder, Log, All);
 
 #include "Misc/ScopedSlowTask.h"
+// 명세 한 줄 · 칸 값 규칙 — 떠 있는 미리보기(ForgeUILive)와 같은 함수(한쪽만 고쳐 어긋나지 않게)
+#include "ForgeLayoutRules.h"
 
 #define LOCTEXT_NAMESPACE "WidgetBuilder"
 
@@ -1092,15 +1094,7 @@ namespace WB
 			return false;
 		}
 		UPanelSlot* Slot = (Index >= 0 && Index < Parent->GetChildrenCount()) ? Parent->InsertChildAt(Index, Widget) : Parent->AddChild(Widget);
-		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Slot))
-		{
-			CanvasSlot->SetAutoSize(true);
-			CanvasSlot->SetPosition(FVector2D(40.f, 40.f + 40.f * (Parent->GetChildrenCount() - 1)));
-		}
-		else if (UVerticalBoxSlot* BoxSlot = Cast<UVerticalBoxSlot>(Slot))
-		{
-			BoxSlot->SetPadding(FMargin(0.f, 4.f));
-		}
+		ForgeLayout::ApplyAttachDefaults(Slot, Parent->GetChildrenCount());
 		return Slot != nullptr;
 	}
 
@@ -1117,77 +1111,8 @@ namespace WB
 		}
 		if (UCanvasPanelSlot* CanvasSlot = Cast<UCanvasPanelSlot>(Widget->Slot))
 		{
-			FAnchors Anchors;
-			const TArray<float> AnchorNumbers = Numbers(AnchorText);
-			if (AnchorPreset(AnchorText, Anchors) || AnchorNumbers.Num() == 2 || AnchorNumbers.Num() == 4)
-			{
-				if (!AnchorPreset(AnchorText, Anchors))
-				{
-					Anchors = AnchorNumbers.Num() == 2 ? FAnchors(AnchorNumbers[0], AnchorNumbers[1])
-					                                   : FAnchors(AnchorNumbers[0], AnchorNumbers[1], AnchorNumbers[2], AnchorNumbers[3]);
-				}
-				CanvasSlot->SetAnchors(Anchors);
-
-				/**
-				 * **채우는 앵커에서도 `pos()`와 `size()`를 읽는다.**
-				 *
-				 * 예전에는 여백을 0으로 밀고 그 자리에서 끝냈다. 그래서 `@TopFill size(0,42)`가 **높이 0**이 되고
-				 * `@LeftFill pos(0,42) size(340,0)`이 **폭 0**이 됐다 — 크기가 0인 판은 그려지지도, 눌리지도 않는다.
-				 * 메인 메뉴가 배경 없이 왼쪽 위에 뭉쳐 있고 단추가 안 눌리던 것이 이것이다.
-				 *
-				 * 캔버스 채움 칸에서 여백 네 값의 뜻은 **축마다 다르다.**
-				 *   채우는 축 : 왼쪽/위 · 오른쪽/아래 = 양쪽에서 들어온 여백
-				 *   한 점인 축 : 왼쪽/위 = 자리, 오른쪽/아래 = **크기**
-				 * `@TopFill`처럼 섞인 앵커는 축마다 따로 읽어야 한다.
-				 */
-				const bool bFillX = !FMath::IsNearlyEqual(Anchors.Minimum.X, Anchors.Maximum.X);
-				const bool bFillY = !FMath::IsNearlyEqual(Anchors.Minimum.Y, Anchors.Maximum.Y);
-				if (bFillX || bFillY)
-				{
-					const TArray<float> FillPos = Numbers(PosText);
-					const TArray<float> FillSize = Numbers(SizeText);
-					const FVector2D Spot(FillPos.Num() == 2 ? FillPos[0] : 0.f, FillPos.Num() == 2 ? FillPos[1] : 0.f);
-					const FVector2D Extent(FillSize.Num() == 2 ? FillSize[0] : 0.f, FillSize.Num() == 2 ? FillSize[1] : 0.f);
-
-					FMargin Offsets;
-					Offsets.Left = Spot.X;
-					Offsets.Top = Spot.Y;
-					// 채우는 축의 반대쪽은 **여백**(`size()`의 그 축 값 — 안 적으면 0), 한 점인 축은 크기다. 예전에는 채우는 축의 반대쪽을 늘 0으로
-					// 밀어 `@Fill pos(56,206)`이 오른쪽 · 아래 끝까지 붙어 바닥 단추를 덮었다(맵 선택 세 기둥, 2026-10-07)
-					Offsets.Right = Extent.X;
-					Offsets.Bottom = Extent.Y;
-
-					CanvasSlot->SetAutoSize(false);
-					CanvasSlot->SetOffsets(Offsets);
-					// 정렬은 채움 칸에서 뜻이 없다(양 끝이 이미 정해져 있다).
-					CanvasSlot->SetAlignment(FVector2D::ZeroVector);
-					return;
-				}
-			}
-			const TArray<float> Align = Numbers(AlignText);
-			if (Align.Num() == 2)
-			{
-				CanvasSlot->SetAlignment(FVector2D(Align[0], Align[1]));
-			}
-			const TArray<float> Pos = Numbers(PosText);
-			if (Pos.Num() == 2)
-			{
-				CanvasSlot->SetPosition(FVector2D(Pos[0], Pos[1]));
-			}
-			const TArray<float> Size = Numbers(SizeText);
-			if (Size.Num() == 2)
-			{
-				// 한 축이라도 0이면 '내용에 맞춰라'는 뜻이다. 한글은 영어보다 넓어서 고정 크기로 묶으면 글자가 잘린다.
-				if (Size[0] <= 0.f || Size[1] <= 0.f)
-				{
-					CanvasSlot->SetAutoSize(true);
-				}
-				else
-				{
-					CanvasSlot->SetAutoSize(false);
-					CanvasSlot->SetSize(FVector2D(Size[0], Size[1]));
-				}
-			}
+			// 채움 앵커 · 0 크기 = 내용 크기 같은 규칙은 `ForgeLayoutRules.cpp`에(떠 있는 미리보기와 같은 함수)
+			ForgeLayout::ApplyCanvasPlacement(CanvasSlot, AnchorText, PosText, SizeText, AlignText);
 		}
 		else if (UOverlaySlot* OverlaySlot = Cast<UOverlaySlot>(Widget->Slot))
 		{
@@ -1320,19 +1245,7 @@ namespace WB
 
 	TArray<float> Numbers(const FString& In)
 	{
-		TArray<FString> Parts;
-		In.ParseIntoArray(Parts, TEXT(","), true);
-		TArray<float> Out;
-		for (const FString& Part : Parts)
-		{
-			float Value = 0.f;
-			if (!LexTryParseString(Value, *Part.TrimStartAndEnd()))
-			{
-				return TArray<float>();
-			}
-			Out.Add(Value);
-		}
-		return Out;
+		return ForgeLayout::Numbers(In);
 	}
 
 	bool HexColor(const FString& In, FLinearColor& Out)
@@ -1347,19 +1260,7 @@ namespace WB
 
 	bool AnchorPreset(const FString& In, FAnchors& Out)
 	{
-		static const TMap<FString, FAnchors> Presets = {
-			{ TEXT("TopLeft"), FAnchors(0.f, 0.f) }, { TEXT("TopCenter"), FAnchors(0.5f, 0.f) }, { TEXT("TopRight"), FAnchors(1.f, 0.f) },
-			{ TEXT("CenterLeft"), FAnchors(0.f, 0.5f) }, { TEXT("Center"), FAnchors(0.5f, 0.5f) }, { TEXT("CenterRight"), FAnchors(1.f, 0.5f) },
-			{ TEXT("BottomLeft"), FAnchors(0.f, 1.f) }, { TEXT("BottomCenter"), FAnchors(0.5f, 1.f) }, { TEXT("BottomRight"), FAnchors(1.f, 1.f) },
-			{ TEXT("TopFill"), FAnchors(0.f, 0.f, 1.f, 0.f) }, { TEXT("BottomFill"), FAnchors(0.f, 1.f, 1.f, 1.f) },
-			{ TEXT("LeftFill"), FAnchors(0.f, 0.f, 0.f, 1.f) }, { TEXT("RightFill"), FAnchors(1.f, 0.f, 1.f, 1.f) }, { TEXT("Fill"), FAnchors(0.f, 0.f, 1.f, 1.f) },
-		};
-		if (const FAnchors* Found = Presets.Find(In))
-		{
-			Out = *Found;
-			return true;
-		}
-		return false;
+		return ForgeLayout::AnchorPreset(In, Out);
 	}
 
 	UObject* FindAsset(const FString& In, UClass* Class)
@@ -2937,108 +2838,12 @@ namespace WB
 	 * - 줄의 첫 낱말이 **부모 C++이 받는 이름**이면 그 위젯을, 아니면 종류 이름으로 새 위젯을 만든다
 	 * - `#`로 시작하는 줄과 빈 줄은 건너뛴다
 	 */
-	struct FWBLayoutLine
-	{
-		int32 Indent = 0;
-		FString Token;                 // 이름 또는 종류
-		TMap<FString, FString> Options;  // pos · size · style · …
-		TSet<FString> Flags;             // fill · scroll · hidden …
-	};
+	using FWBLayoutLine = ForgeLayout::FLine;
 
-	/** 한 줄을 뜯는다. `이름 @Anchor pos(0,12) style=Card fill` */
+	/** 한 줄을 뜯는다. `이름 @Anchor pos(0,12) style=Card fill` — 규칙(따옴표 안 빈칸 등)은 `ForgeLayoutRules.cpp` */
 	bool ParseLayoutLine(const FString& Raw, FWBLayoutLine& Out)
 	{
-		// 들여쓰기 = 트리 깊이. 탭 하나 = 공백 둘로 친다.
-		int32 Spaces = 0;
-		int32 Index = 0;
-		for (; Index < Raw.Len(); ++Index)
-		{
-			if (Raw[Index] == TEXT(' '))
-			{
-				++Spaces;
-			}
-			else if (Raw[Index] == TEXT('\t'))
-			{
-				Spaces += 2;
-			}
-			else
-			{
-				break;
-			}
-		}
-		FString Body = Raw.RightChop(Index).TrimEnd();
-		if (Body.IsEmpty() || Body.StartsWith(TEXT("#")))
-		{
-			return false;
-		}
-		Out.Indent = Spaces / 2;
-
-		/**
-		 * **따옴표 안의 빈칸으로는 나누지 않는다.**
-		 *
-		 * 빈칸마다 쪼개면 `text="매치 모드"`가 두 낱말이 되어, 글자로는 앞의 `매치`만 들어가고 뒤의
-		 * `모드"`는 정체불명의 플래그가 되어 버려진다. 한국어 라벨은 대부분 두 낱말 이상이다 —
-		 * 명세에 적어 둔 글자가 화면에서 첫 낱말만 나오던 것이 이것이다.
-		 */
-		TArray<FString> Words;
-		{
-			FString Current;
-			bool bInQuotes = false;
-			for (int32 Pos = 0; Pos <= Body.Len(); ++Pos)
-			{
-				// 끝에서 한 칸 더 도는 것은 마지막 낱말을 흘려 보내기 위해서다.
-				const TCHAR Letter = Pos < Body.Len() ? Body[Pos] : TEXT(' ');
-				if (Letter == TEXT('"'))
-				{
-					bInQuotes = !bInQuotes;
-					Current.AppendChar(Letter);
-				}
-				else if (Letter == TEXT(' ') && !bInQuotes)
-				{
-					if (!Current.IsEmpty())
-					{
-						Words.Add(Current);
-						Current.Empty();
-					}
-				}
-				else
-				{
-					Current.AppendChar(Letter);
-				}
-			}
-		}
-		if (Words.Num() == 0)
-		{
-			return false;
-		}
-		Out.Token = Words[0];
-		Out.Token.RemoveFromEnd(TEXT(":"));
-
-		for (int32 Word = 1; Word < Words.Num(); ++Word)
-		{
-			FString Each = Words[Word];
-			if (Each.StartsWith(TEXT("@")))
-			{
-				Out.Options.Add(TEXT("anchor"), Each.RightChop(1));
-				continue;
-			}
-			int32 Bracket = INDEX_NONE;
-			if (Each.FindChar(TEXT('('), Bracket) && Each.EndsWith(TEXT(")")))
-			{
-				const FString Key = Each.Left(Bracket).ToLower();
-				const FString Value = Each.Mid(Bracket + 1, Each.Len() - Bracket - 2);
-				Out.Options.Add(Key, Value);
-				continue;
-			}
-			int32 Equals = INDEX_NONE;
-			if (Each.FindChar(TEXT('='), Equals))
-			{
-				Out.Options.Add(Each.Left(Equals).ToLower(), Each.RightChop(Equals + 1).TrimQuotes());
-				continue;
-			}
-			Out.Flags.Add(Each.ToLower());
-		}
-		return true;
+		return ForgeLayout::ParseLine(Raw, Out);
 	}
 
 	/**
@@ -3053,12 +2858,7 @@ namespace WB
 	 */
 	FString LiteralName(const FWBLayoutLine& Line)
 	{
-		const FString* Style = Line.Options.Find(TEXT("style"));
-		if (Style && !Style->IsEmpty())
-		{
-			return TEXT("L_") + *Style;
-		}
-		return TEXT("L_") + Line.Token;
+		return ForgeLayout::LiteralBaseName(Line);
 	}
 
 	/** 종류 이름 → 위젯 클래스. 짧은 이름(`HBox` · `VBox`)도 받는다. */
@@ -3115,130 +2915,13 @@ namespace WB
 		{
 			return;
 		}
-		// 캔버스 칸: 앵커 · 위치 · 크기 · 정렬
-		if (Cast<UCanvasPanelSlot>(Widget->Slot))
+		// 칸 값(캔버스 배치 · 상자 여백 · 채움 · 정렬 · 겹침 · margin) — 떠 있는 미리보기(ForgeUILive)와 같은 함수.
+		// 상자 안에서 조용히 무시되는 `@앵커`는 경고로(말해 주지 않으면 화면에 띄워 보기 전까지 모른다)
+		TArray<FString> SlotProblems;
+		ForgeLayout::ApplySlotRules(Widget, Line, bOuter, SlotProblems);
+		for (const FString& Problem : SlotProblems)
 		{
-			ApplyPlacement(Widget, Line.Options.FindRef(TEXT("anchor")), Line.Options.FindRef(TEXT("pos")),
-			               Line.Options.FindRef(TEXT("size")), Line.Options.FindRef(TEXT("align")));
-		}
-		else if (bOuter && (Line.Options.Contains(TEXT("anchor")) || Line.Options.Contains(TEXT("pos"))
-			|| Line.Options.Contains(TEXT("align"))))
-		{
-			// **조용히 무시하지 않는다.**
-			//
-			// `@Center align(0.5,0.5)`는 부모가 캔버스일 때만 뜻이 있다. 상자(VBox · HBox · Overlay) 안에서는
-			// 아무 일도 안 일어나는데, 말해 주지 않으면 화면에 띄워 보기 전까지 알 수가 없다 —
-			// 조준선이 가운데가 아니었던 것이 바로 이것이었다.
-			Warn(FString::Printf(TEXT("`%s`: 부모가 캔버스가 아니라 `@앵커` · `pos` · `align`이 무시된다 — 부모를 `Canvas`로 바꾸거나 이 지정을 빼라"),
-			                     *Widget->GetName()));
-		}
-
-		// 상자 칸: 여백 · 채움 · 정렬
-		const FString* Pad = Line.Options.Find(TEXT("pad"));
-		/**
-		 * `fill` = 남는 자리를 나눠 갖는다(무게 1), `fill(1.5)` = 무게를 정해서. 비율을 못 적던 때는 세 기둥 창(맵 선택)을 1920 기준 좌표로 박아
-		 * 16:10(UI 폭 1728)에서 오른쪽 기둥이 가운데 기둥을 덮었다(2026-10-07 해상도 비교).
-		 */
-		const FString* FillWeight = Line.Options.Find(TEXT("fill"));
-		const bool bFill = Line.Flags.Contains(TEXT("fill")) || FillWeight != nullptr;
-		const float FillValue = FillWeight ? FMath::Max(0.05f, FCString::Atof(**FillWeight)) : 1.f;
-		if (UVerticalBoxSlot* VSlot = Cast<UVerticalBoxSlot>(Widget->Slot))
-		{
-			if (Pad)
-			{
-				const TArray<float> Numbers2 = Numbers(*Pad);
-				VSlot->SetPadding(Numbers2.Num() == 4 ? FMargin(Numbers2[0], Numbers2[1], Numbers2[2], Numbers2[3])
-				                                      : (Numbers2.Num() == 2 ? FMargin(Numbers2[0], Numbers2[1])
-				                                                             : FMargin(Numbers2.Num() == 1 ? Numbers2[0] : 0.f)));
-			}
-			if (bFill)
-			{
-				FSlateChildSize Size(ESlateSizeRule::Fill);
-				Size.Value = FillValue;
-				VSlot->SetSize(Size);
-			}
-			if (Line.Flags.Contains(TEXT("center")))
-			{
-				VSlot->SetHorizontalAlignment(HAlign_Center);
-			}
-			if (Line.Flags.Contains(TEXT("right")))
-			{
-				VSlot->SetHorizontalAlignment(HAlign_Right);
-			}
-			if (Line.Flags.Contains(TEXT("stretch")))
-			{
-				VSlot->SetHorizontalAlignment(HAlign_Fill);
-			}
-		}
-		else if (UHorizontalBoxSlot* HSlot = Cast<UHorizontalBoxSlot>(Widget->Slot))
-		{
-			if (Pad)
-			{
-				const TArray<float> Numbers2 = Numbers(*Pad);
-				HSlot->SetPadding(Numbers2.Num() == 4 ? FMargin(Numbers2[0], Numbers2[1], Numbers2[2], Numbers2[3])
-				                                      : (Numbers2.Num() == 2 ? FMargin(Numbers2[0], Numbers2[1])
-				                                                             : FMargin(Numbers2.Num() == 1 ? Numbers2[0] : 0.f)));
-			}
-			else
-			{
-				HSlot->SetPadding(FMargin(4.f, 0.f));
-			}
-			/**
-			 * 가로 상자 안은 세로 가운데가 기본이다(글자 · 단추가 한 줄에 맞게). **목록 기둥**은 위에 붙여야 한다 — 점수판의
-			 * 두 기둥이 줄 수가 다르면 짧은 쪽이 가운데로 내려와 머리글 높이가 서로 어긋났다. `top` · `bottom` · `vfill`.
-			 */
-			HSlot->SetVerticalAlignment(Line.Flags.Contains(TEXT("top")) ? VAlign_Top
-				: Line.Flags.Contains(TEXT("bottom")) ? VAlign_Bottom
-				: Line.Flags.Contains(TEXT("vfill")) ? VAlign_Fill : VAlign_Center);
-			if (bFill)
-			{
-				FSlateChildSize Size(ESlateSizeRule::Fill);
-				Size.Value = FillValue;
-				HSlot->SetSize(Size);
-			}
-		}
-
-		/**
-		 * **겹쳐 놓은 칸은 채우는 것이 기본이다.**
-		 *
-		 * 오버레이 칸의 기본은 왼쪽 위 붙이기라, 그 안에 넣은 막대가 **제 내용만 한 크기**로 왼쪽 위
-		 * 구석에 그려진다 — 체력 막대가 끝에 초록 조각 하나로만 보이던 것이 이것이다. 겹쳐 놓는
-		 * 이유는 뒤에 깔려고 그러는 것이니 채우는 쪽이 맞다. 가운데에 두려면 `center`라고 적는다.
-		 */
-		if (UOverlaySlot* AsOverlay = Cast<UOverlaySlot>(Widget->Slot))
-		{
-			const bool bCenter = Line.Flags.Contains(TEXT("center"));
-			AsOverlay->SetHorizontalAlignment(bCenter ? HAlign_Center : HAlign_Fill);
-			AsOverlay->SetVerticalAlignment(bCenter ? VAlign_Center : VAlign_Fill);
-			if (const FString* PadValue = Line.Options.Find(TEXT("pad")))
-			{
-				const TArray<float> Numbers2 = Numbers(*PadValue);
-				AsOverlay->SetPadding(Numbers2.Num() == 4 ? FMargin(Numbers2[0], Numbers2[1], Numbers2[2], Numbers2[3])
-				                                          : (Numbers2.Num() == 2 ? FMargin(Numbers2[0], Numbers2[1])
-				                                                                 : FMargin(Numbers2.Num() == 1 ? Numbers2[0] : 0.f)));
-			}
-		}
-
-		/**
-		 * **`margin()`은 칸 여백만 준다.**
-		 *
-		 * 테두리에서 `pad()`는 안쪽 여백과 칸 여백을 같이 준다 — 그래서 "안은 넉넉하고 칸끼리는 딱
-		 * 붙은" 모양을 적을 방법이 없었다. `margin()`을 쓰면 그 줄의 칸 여백만 따로 정한다.
-		 */
-		if (const FString* MarginValue = Line.Options.Find(TEXT("margin")))
-		{
-			const TArray<float> Numbers2 = Numbers(*MarginValue);
-			const FMargin Margin = Numbers2.Num() == 4 ? FMargin(Numbers2[0], Numbers2[1], Numbers2[2], Numbers2[3])
-			                                           : (Numbers2.Num() == 2 ? FMargin(Numbers2[0], Numbers2[1])
-			                                                                  : FMargin(Numbers2.Num() == 1 ? Numbers2[0] : 0.f));
-			if (UVerticalBoxSlot* AsVertical = Cast<UVerticalBoxSlot>(Widget->Slot))
-			{
-				AsVertical->SetPadding(Margin);
-			}
-			else if (UHorizontalBoxSlot* AsHorizontal = Cast<UHorizontalBoxSlot>(Widget->Slot))
-			{
-				AsHorizontal->SetPadding(Margin);
-			}
+			Warn(Problem);
 		}
 
 		// 글자 · 모양

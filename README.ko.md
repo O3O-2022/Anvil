@@ -64,6 +64,7 @@ Anvil은 게임을 모른다. 클래스는 리플렉션으로 찾고, 게임에 
 | **LevelBuilder** | 런타임 | 글자 레벨 명세 → 복제되는 블록아웃 → 게임플레이 분석 + 위에서 본 열지도 | `LB.*` · `?Level=` |
 | **ForgeData** | 런타임 | 텍스트 덮어쓰기 표: 클래스 이름으로 나눈 절 × 구조체 멤버 경로. 런타임에 얹고, 주석 · 차례를 지키며 고친다 | — |
 | **ForgeEditor** | 에디터 | 엔진 조작, 작업대 창(도구 ▸ Anvil), 부탁 파일 실행기 | `Forge.*` |
+| **ForgeUILive** | 개발 도구 | 바로 보며 고치기: `.layout`을 저장하면 떠 있는 게임의 그 위젯이 0.1초 안에 다시 짜인다. 위젯 빌더가 굽는 명세 한 줄 규칙(`ForgeLayoutRules.h`)도 여기 있다. **Test · Shipping 빌드에는 안 들어간다** | `Forge.UILive` · `-ForgeUILive=` |
 
 > 비공개였을 때 이름이 **Forge**였다. 모듈 이름과 `Forge.*` 명령은 그대로 둔다. 쓰던 프로젝트 · 스크립트 · 부탁 파일이 그대로 돈다.
 
@@ -79,6 +80,35 @@ Canvas
 `WB.ShotPie`는 진짜 PIE 화면을 1920×1080으로 찍는다.
 
 <img src="Docs/images/widget_from_spec.png" width="640" alt="글자 명세로 배치한 위젯">
+
+### UI Live: 명세를 고치면 바로 보인다
+
+여백 하나 고칠 때마다 위젯 블루프린트를 다시 입히고 게임을 새로 띄우면 몇 분씩 든다. UI Live는 게임 하나를 띄워 두고, 명세를 저장할 때마다
+그 위젯을 **제자리에서** 다시 짠다. WBP 에셋은 끝에 한 번 구울 때까지 안 건드린다.
+
+```bash
+python Plugins/Forge/Tools/forge.py uilive WBP_KillBanner           # 게임을 띄우고(빈 맵) 위젯을 연다
+#   … Config/UI/<C++ 부모>.layout을 고쳐 저장 → 0.1초 안에 다시 짜인다
+python Plugins/Forge/Tools/forge.py uilive shot --res 1920x1080,2560x1600   # 사진 → Saved/UILive/
+python Plugins/Forge/Tools/forge.py uibake WBP_KillBanner           # 다 고쳤으면 에셋에 한 번 굽는다(헤드리스 에디터)
+```
+
+- **굽는 규칙과 같다.** 명세 뜯기와 칸 값(`@앵커` · `pos` · `size` · `pad` · `fill` · `margin` …)은 `ForgeLayoutRules` 한 곳에 있고, 위젯 빌더와
+  미리보기가 같은 함수를 쓴다 — 본 대로 구워진다.
+- **사람이 손본 WBP는 안 덮는다.** `uibake`는 먼저 `forge_guard.py`에 묻는다. `Config/UI/HandEdited.txt`에 적힌 것 · 마지막으로 구운 뒤 에디터에서
+  저장된 것(해시가 다름) · 도구가 구운 적 없는 것은 굽지 않는다(확인한 뒤 `--overwrite` 한 번). 적기: `forge.py guard mark WBP_X`.
+- **빌드를 막지 않는다.** `forge.py build`가 떠 있는 엔진에 비켜 달라고 하고, 빌드가 끝나면 같은 위젯을 연 채 돌아온다. 에디터에서 그 WBP를
+  저장해도 다시 띄운다(떠 있는 게임은 에셋을 다시 못 읽는다). 20분 쉬면 내린다.
+- **게임 갈고리.** 이 모듈은 게임을 모른다. 게임 모듈의 개발용 파일에서 `FForgeUILive::Hooks()`를 채운다: `FillPreview`(빈 위젯에 가짜 내용) ·
+  `AfterApply`(테마 다시 칠하기) · `ApplyStyle`(`style=`을 런타임에) · `WidgetFolders` · `LayoutDir`. 모듈이 있는 빌드에서만 기댄다:
+
+  ```csharp
+  if (Target.bBuildDeveloperTools) { PrivateDependencyModuleNames.Add("ForgeUILive"); PrivateDefinitions.Add("WITH_FORGE_UILIVE=1"); }
+  else { PrivateDefinitions.Add("WITH_FORGE_UILIVE=0"); }
+  ```
+- **내 띄우기 도구에.** 스크립트에서 `UILiveHost`를 물려받아(빌드 차례 · 띄울 플래그 · 이름 줄임 · 내 굽기 스크립트) `forge.run_uilive(host, args)` ·
+  `forge.run_uibake(host, args)`를 부른다.
+- 아무 게임 · PIE 판의 콘솔에서도 된다: `Forge.UILive open WBP_X` · `reload` · `shot` · `res 2560x1600` · `list` · `close`.
 
 ### 명세로 레벨, 판정까지
 
@@ -137,6 +167,9 @@ python Plugins/Forge/Tools/forge.py env
 python Plugins/Forge/Tools/forge.py build
 python Plugins/Forge/Tools/forge.py run "Forge.Asset.List /Game/UI" "WB.AutoAll XY"
 python Plugins/Forge/Tools/forge.py py Content/Python/make_things.py arg1
+python Plugins/Forge/Tools/forge.py uilive WBP_X     # 바로 보며 고치기(UI Live)
+python Plugins/Forge/Tools/forge.py uibake WBP_X     # 명세를 WBP에 굽기 — 손본 것은 거절
+python Plugins/Forge/Tools/forge.py guard status     # 손본 WBP 문지기
 ```
 
 ## Claude Code와 함께

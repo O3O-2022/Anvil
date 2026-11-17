@@ -69,6 +69,7 @@ Nothing needs all four. Use the console and the request file alone if that's all
 | **LevelBuilder** | Runtime | Text level spec → replicated blockout → gameplay analysis + top-down heat map | `LB.*` · `?Level=` |
 | **ForgeData** | Runtime | Text override tables: class-keyed sections × struct member paths, applied at runtime, edited without losing comments or order | — |
 | **ForgeEditor** | Editor | Engine operations, the workbench window (Tools ▸ Anvil), the request-file runner | `Forge.*` |
+| **ForgeUILive** | DeveloperTool | Live layout preview: save a `.layout`, the running game rebuilds that widget in ~0.1 s. Also holds the spec-line rules the Widget Builder bakes with (`ForgeLayoutRules.h`). **Not in Test/Shipping builds** | `Forge.UILive` · `-ForgeUILive=` |
 
 > The plugin was called **Forge** while it was private. The module names and the `Forge.*` commands keep that name, so existing projects,
 > scripts and request files keep working.
@@ -85,6 +86,36 @@ Canvas
 `Config/UI/<Class>.layout` (indentation = tree) and saves. `WB.ShotPie` photographs the real play-in-editor viewport at 1920×1080.
 
 <img src="Docs/images/widget_from_spec.png" width="640" alt="A widget laid out from a text spec">
+
+### UI Live: edit a spec, see it at once
+
+Rebuilding a Widget Blueprint and restarting the game for every spacing tweak costs minutes. UI Live keeps one game running and rebuilds the
+widget **in place** whenever its spec is saved — the WBP asset is not touched until you bake once at the end.
+
+```bash
+python Plugins/Forge/Tools/forge.py uilive WBP_KillBanner           # start a game (empty map), open the widget
+#   … edit and save Config/UI/<C++ parent>.layout → the widget is rebuilt in ~0.1 s
+python Plugins/Forge/Tools/forge.py uilive shot --res 1920x1080,2560x1600   # pictures → Saved/UILive/
+python Plugins/Forge/Tools/forge.py uibake WBP_KillBanner           # bake the spec into the asset once (headless editor)
+```
+
+- **Same rules as the bake.** Spec parsing and slot values (`@anchors` · `pos` · `size` · `pad` · `fill` · `margin` …) live in one place,
+  `ForgeLayoutRules`, used by both the Widget Builder and the live preview — what you see is what gets baked.
+- **Hand-edited WBPs are safe.** `uibake` asks `forge_guard.py` first and refuses a WBP that is listed in `Config/UI/HandEdited.txt`, was saved
+  in the editor after its last bake (hash differs), or was never baked by the tool (`--overwrite` once after checking). `forge.py guard mark WBP_X`.
+- **Builds are not blocked.** `forge.py build` asks the live engine to step aside and it comes back with the same widgets after the build.
+  It also restarts when you save the WBP in the editor (a running game cannot reload an asset), and stops after 20 idle minutes.
+- **Game hooks.** The module knows nothing about your game. Fill `FForgeUILive::Hooks()` from a non-shipping file of your game module:
+  `FillPreview` (fake data for an empty widget), `AfterApply` (re-apply your theme), `ApplyStyle` (`style=` at runtime), `WidgetFolders`, `LayoutDir`.
+  Depend on the module only where it exists:
+
+  ```csharp
+  if (Target.bBuildDeveloperTools) { PrivateDependencyModuleNames.Add("ForgeUILive"); PrivateDefinitions.Add("WITH_FORGE_UILIVE=1"); }
+  else { PrivateDefinitions.Add("WITH_FORGE_UILIVE=0"); }
+  ```
+- **Your own launcher.** Subclass `UILiveHost` in your script (build slots, launch flags, name shortcuts, your own bake script) and call
+  `forge.run_uilive(host, args)` / `forge.run_uibake(host, args)`.
+- The console works in any game or PIE session too: `Forge.UILive open WBP_X` · `reload` · `shot` · `res 2560x1600` · `list` · `close`.
 
 ### Levels from specs, with a verdict
 
@@ -143,6 +174,9 @@ python Plugins/Forge/Tools/forge.py env
 python Plugins/Forge/Tools/forge.py build
 python Plugins/Forge/Tools/forge.py run "Forge.Asset.List /Game/UI" "WB.AutoAll XY"
 python Plugins/Forge/Tools/forge.py py Content/Python/make_things.py arg1
+python Plugins/Forge/Tools/forge.py uilive WBP_X     # live layout preview (see UI Live)
+python Plugins/Forge/Tools/forge.py uibake WBP_X     # bake specs into WBPs, hand-edited ones refused
+python Plugins/Forge/Tools/forge.py guard status     # the hand-edited guard
 ```
 
 ## Using it with Claude Code

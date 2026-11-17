@@ -25,6 +25,11 @@
 			"LoadingPhase": "Default"
 		},
 		{
+			"Name": "ForgeUILive",
+			"Type": "DeveloperTool",
+			"LoadingPhase": "Default"
+		},
+		{
 			"Name": "WidgetBuilderEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
