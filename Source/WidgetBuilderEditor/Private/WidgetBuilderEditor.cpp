@@ -5534,7 +5534,9 @@ namespace WB
 			{
 				GCurrent = Blueprint;
 				Scaffold(Blueprint);
-				if (GEditor)
+				// 헤드리스(`-run=pythonscript -nullrhi`)에서는 편집기 창을 열지 않는다 — 창을 열다 Slate 공유 포인터 assert로 죽어서
+				// 새 WBP를 만들 때마다 창 있는 에디터(1 ~ 7분)를 띄워야 했다(2026-11-17 `cb.py uiport`). 다음 명령은 GCurrent로 이어진다
+				if (GEditor && !IsRunningCommandlet() && FApp::CanEverRender())
 				{
 					GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(Blueprint);
 				}
