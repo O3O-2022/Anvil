@@ -37,6 +37,13 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh", meta = (ScriptName = "SetSkeletalMeshReducedLods"))
 	static bool SetSkeletalMeshReducedLODs(USkeletalMesh* Mesh, const TArray<float>& PercentTriangles, const TArray<float>& ScreenSizes);
 
+	/**
+	 * 스켈레탈 메쉬 LOD 하나의 "구역 번호 → 재질 칸 번호" 지도(`LODMaterialMap`)를 정한다. 같은 재질의 구역을 합쳐 칸 번호가 당겨진 LOD
+	 * (A2 군복 LOD1 — 군화가 하의 칸으로 칠해졌다)를 되돌릴 때. 빈 배열이면 지도를 지운다(구역 번호 = 칸 번호)
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh", meta = (ScriptName = "SetSkeletalMeshLodMaterialMap"))
+	static bool SetSkeletalMeshLODMaterialMap(USkeletalMesh* Mesh, int32 LodIndex, const TArray<int32>& SectionToSlot);
+
 	/** LOD마다 "삼각형 수 @ 화면 크기"를 한 줄로(로그 · 점검용). 스태틱 · 스켈레탈 둘 다. */
 	UFUNCTION(BlueprintCallable, Category = "Forge|Mesh", meta = (ScriptName = "DescribeMeshLods"))
 	static FString DescribeMeshLODs(UObject* Mesh);

@@ -103,7 +103,8 @@ struct LEVELBUILDER_API FLBReport
 
 struct LEVELBUILDER_API FLevelBuilderAnalysis
 {
-	static FLBReport Run(const FLBLevelSpec& Spec, const TArray<FString>& ParseErrors);
+	/** `Overlay`(정점 높이 cm — 게임 안 편집기의 붓 · 길 맞춤)가 지형 격자와 같으면 언덕 높이에 더한다 — 붓으로 올린 언덕이 가리는 시야를 잰다. */
+	static FLBReport Run(const FLBLevelSpec& Spec, const TArray<FString>& ParseErrors, const struct FLBTerrainOverlay* Overlay = nullptr);
 
 	/** 파일 이름으로 읽어 검사하고 보고서 · 그림을 설정의 폴더에 남긴다. 결과 경로를 돌려준다. */
 	static bool CheckSpecFile(const FString& SpecName, FLBReport& OutReport, FString& OutReportPath, FString& OutPngPath);

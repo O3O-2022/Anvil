@@ -168,6 +168,24 @@ bool UForgeMeshLibrary::SetSkeletalMeshReducedLODs(USkeletalMesh* Mesh, const TA
 	return bOk;
 }
 
+bool UForgeMeshLibrary::SetSkeletalMeshLODMaterialMap(USkeletalMesh* Mesh, int32 LodIndex, const TArray<int32>& SectionToSlot)
+{
+	FSkeletalMeshLODInfo* Info = Mesh ? Mesh->GetLODInfo(LodIndex) : nullptr;
+	if (!Info || IsOpenInEditor(Mesh) || (GEditor && GEditor->PlayWorld))
+	{
+		return false;
+	}
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+	Mesh->PreEditChange(nullptr);
+	FlushRenderingCommands();
+	Mesh->Modify();
+	Info->LODMaterialMap = SectionToSlot;
+	Mesh->PostEditChange();
+	FSkinnedAssetCompilingManager::Get().FinishCompilation({ Mesh });
+	Mesh->MarkPackageDirty();
+	return true;
+}
+
 FString UForgeMeshLibrary::DescribeMeshLODs(UObject* Mesh)
 {
 	TArray<FString> Parts;

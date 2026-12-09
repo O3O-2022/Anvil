@@ -17,7 +17,10 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "EngineUtils.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
 #include "LevelBuilderSettings.h"
+#include "Modules/ModuleManager.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Misc/FileHelper.h"
@@ -26,11 +29,21 @@
 #include "NavigationSystem.h"
 #include "NavMesh/NavMeshBoundsVolume.h"
 #include "NavMesh/RecastNavMesh.h"
+#include "HAL/IConsoleManager.h"
 #include "Net/UnrealNetwork.h"
 #include "PhysicsEngine/BodySetup.h"
 #include "UObject/UnrealType.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogLevelBuilder, Log, All);
+
+namespace
+{
+	// 그리기 줄이기(맵 리메이크 뒤)의 앞뒤를 같은 빌드에서 견주는 스위치 — 판이 서기 전에 읽으니 `-DPCVars=lb.DrawSaving=0`으로 준다.
+	TAutoConsoleVariable<int32> CVarDrawSaving(
+		TEXT("lb.DrawSaving"), 1,
+		TEXT("1 = 소품 칸을 맵 가운데에 맞추고 작은 장식의 그림자 · 먼 거리를 줄인다(기본). 0 = 예전(앞뒤 견주기용)."),
+		ECVF_Default);
+}
 
 namespace LBBuild
 {
@@ -58,7 +71,8 @@ namespace LBBuild
 	FTransform BoxTransform(const FLBShape& Shape)
 	{
 		const FVector Location(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, (Shape.Z + Shape.Size.Z * 0.5) * 100.0);
-		return FTransform(FRotator(0.0, Shape.Yaw, 0.0), Location, Shape.Size);
+		// 기울기는 장식만 갖는다(스펙 `FLBShape::Pitch`) — 충돌 상자는 늘 0이라 예전 그대로
+		return FTransform(FRotator(Shape.Pitch, Shape.Yaw, Shape.Roll), Location, Shape.Size);
 	}
 
 	/** 이름으로 채널을 찾는다(`Obstacle` → ECC_GameTraceChannel1). 프로젝트마다 번호가 달라 이름으로 받는다. */
@@ -325,6 +339,22 @@ ALevelBuilderInstance* ALevelBuilderInstance::SpawnFromSpec(UWorld* World, const
 		OutError = FString::Printf(TEXT("스펙 파일이 없다: %s"), *Path);
 		return nullptr;
 	}
+	ALevelBuilderInstance* Instance = SpawnFromSpecText(World, InSpecName, Text, true, OutError);
+	if (Instance)
+	{
+		UE_LOG(LogLevelBuilder, Log, TEXT("세웠다: %s (%s) — 물건 %d개"), *InSpecName, *Path, Instance->Spec.Shapes.Num());
+	}
+	return Instance;
+}
+
+ALevelBuilderInstance* ALevelBuilderInstance::SpawnFromSpecText(UWorld* World, const FString& InSpecName, const FString& Text, bool bNavigation, FString& OutError,
+	const FLBTerrainOverlay* Overlay)
+{
+	if (!World || World->GetNetMode() == NM_Client)
+	{
+		OutError = TEXT("서버만 세운다");
+		return nullptr;
+	}
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
 	Params.bDeferConstruction = true;
@@ -336,10 +366,18 @@ ALevelBuilderInstance* ALevelBuilderInstance::SpawnFromSpec(UWorld* World, const
 	}
 	Instance->SpecName = InSpecName;
 	Instance->SpecText = Text;
+	// 편집 중(내비 끔)에는 `BeginPlay`의 "굳힌 맵도 내비" 길까지 막는다 — 붓질 · 크기 바꿀 때마다 내비를 굽으면 끊긴다
+	Instance->bSkipNavigation = !bNavigation;
+	// 덧칠은 짓기 **전에** — 게임 액터 · 소품이 덧칠한 땅 높이에 앉게
+	if (Overlay)
+	{
+		Instance->TerrainOverlay = *Overlay;
+		Instance->bOverlayFromCode = true;
+	}
 	Instance->FinishSpawning(FTransform::Identity);
 	// 게임 액터를 지금 세운다 — BeginPlay까지 기다리면 게임 모드가 본진을 세는 순간에 아직 없다.
 	Instance->SpawnGameplayActors();
-	if (GetDefault<ULevelBuilderSettings>()->bBuildNavigation)
+	if (bNavigation && GetDefault<ULevelBuilderSettings>()->bBuildNavigation)
 	{
 		LBBuild::SetupNavigation(World, Instance->Spec);
 	}
@@ -347,7 +385,6 @@ ALevelBuilderInstance* ALevelBuilderInstance::SpawnFromSpec(UWorld* World, const
 	{
 		UE_LOG(LogLevelBuilder, Warning, TEXT("%s: %s"), *InSpecName, *Error);
 	}
-	UE_LOG(LogLevelBuilder, Log, TEXT("세웠다: %s (%s) — 물건 %d개"), *InSpecName, *Path, Instance->Spec.Shapes.Num());
 	return Instance;
 }
 
@@ -404,11 +441,25 @@ void ALevelBuilderInstance::BeginPlay()
 	 * 내비를 세우던 동안, 굳힌 맵에서는 AI가 제자리에 서 있었다. 경계 볼륨이 이미 있는 맵(손으로 구운 내비)은 건드리지 않는다.
 	 */
 	UWorld* World = GetWorld();
-	if (HasAuthority() && World && World->IsGameWorld() && GetDefault<ULevelBuilderSettings>()->bBuildNavigation
+	if (HasAuthority() && World && World->IsGameWorld() && GetDefault<ULevelBuilderSettings>()->bBuildNavigation && !bSkipNavigation
 		&& !TActorIterator<ANavMeshBoundsVolume>(World))
 	{
 		LBBuild::SetupNavigation(World, Spec);
 	}
+}
+
+void ALevelBuilderInstance::Destroyed()
+{
+	// 레벨에 굳혀 저장된 액터(`BakeGameplayActors`)는 목록에 없다 — 여기 있는 것은 이 인스턴스가 판 중 세운 것뿐
+	for (AActor* Actor : SpawnedActors)
+	{
+		if (IsValid(Actor))
+		{
+			Actor->Destroy();
+		}
+	}
+	SpawnedActors.Reset();
+	Super::Destroyed();
 }
 
 void ALevelBuilderInstance::Reload()
@@ -438,7 +489,84 @@ void ALevelBuilderInstance::ApplySpecText(const FString& Text)
 	{
 		FLevelBuilderParser::Parse(Text, Spec, Errors);
 	}
+	LoadOverlayFromSpec();
 	BuildGeometry();
+}
+
+void ALevelBuilderInstance::LoadOverlayFromSpec()
+{
+	if (bOverlayFromCode || Spec.TerrainOverlayFile.IsEmpty())
+	{
+		return;
+	}
+	// 스펙 파일이 있는 폴더 — 이름만이면 설정 폴더, `.lvl` 경로면 그 옆
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	FString Dir = FPaths::Combine(FPaths::ProjectDir(), Settings->SpecDirectory);
+	if (SpecName.EndsWith(TEXT(".lvl")))
+	{
+		Dir = FPaths::GetPath(FPaths::IsRelative(SpecName) ? FPaths::Combine(FPaths::ProjectDir(), SpecName) : SpecName);
+	}
+	IImageWrapperModule& Module = FModuleManager::LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	auto ReadPng = [&](const TCHAR* Suffix, int32 Depth, TArray64<uint8>& Out, int32& OutW, int32& OutH) -> bool
+	{
+		TArray<uint8> Bytes;
+		if (!FFileHelper::LoadFileToArray(Bytes, *FPaths::Combine(Dir, Spec.TerrainOverlayFile + Suffix)))
+		{
+			return false;
+		}
+		const TSharedPtr<IImageWrapper> Png = Module.CreateImageWrapper(EImageFormat::PNG);
+		if (!Png.IsValid() || !Png->SetCompressed(Bytes.GetData(), Bytes.Num()) || !Png->GetRaw(ERGBFormat::Gray, Depth, Out))
+		{
+			return false;
+		}
+		OutW = static_cast<int32>(Png->GetWidth());
+		OutH = static_cast<int32>(Png->GetHeight());
+		return true;
+	};
+	FLBTerrainOverlay Loaded;
+	TArray64<uint8> Raw;
+	int32 W = 0;
+	int32 H = 0;
+	if (ReadPng(TEXT(".height.png"), 16, Raw, W, H) && Raw.Num() == static_cast<int64>(W) * H * 2)
+	{
+		Loaded.NX = W;
+		Loaded.NY = H;
+		Loaded.HeightCm.SetNumUninitialized(W * H);
+		const uint16* Values = reinterpret_cast<const uint16*>(Raw.GetData());
+		for (int32 I = 0; I < W * H; ++I)
+		{
+			Loaded.HeightCm[I] = static_cast<float>(static_cast<int32>(Values[I]) - 32768);
+		}
+	}
+	if (ReadPng(TEXT(".paint.png"), 8, Raw, W, H) && Raw.Num() == static_cast<int64>(W) * H && (Loaded.NX == 0 || (Loaded.NX == W && Loaded.NY == H)))
+	{
+		Loaded.NX = W;
+		Loaded.NY = H;
+		Loaded.Paint.SetNumUninitialized(W * H);
+		FMemory::Memcpy(Loaded.Paint.GetData(), Raw.GetData(), W * H);
+	}
+	Loaded.PaintMaterials = Spec.TerrainOverlayMaterials;
+	if (!Loaded.IsEmpty())
+	{
+		TerrainOverlay = Loaded;
+		// 굽기용 — 레벨에 저장되는 칸에 베낀다(쿠킹한 판에는 그림 파일이 없다)
+		SavedOverlayNX = Loaded.NX;
+		SavedOverlayNY = Loaded.NY;
+		SavedOverlayHeightCm = Loaded.HeightCm;
+		SavedOverlayPaint = Loaded.Paint;
+		SavedOverlayMaterials = Loaded.PaintMaterials;
+		return;
+	}
+	if (SavedOverlayNX > 1 && SavedOverlayNY > 1)
+	{
+		TerrainOverlay.NX = SavedOverlayNX;
+		TerrainOverlay.NY = SavedOverlayNY;
+		TerrainOverlay.HeightCm = SavedOverlayHeightCm;
+		TerrainOverlay.Paint = SavedOverlayPaint;
+		TerrainOverlay.PaintMaterials = SavedOverlayMaterials;
+		return;
+	}
+	Errors.AddUnique(FString::Printf(TEXT("덧칠 그림 `%s.height.png`를 못 찾았다(%s)"), *Spec.TerrainOverlayFile, *Dir));
 }
 
 void ALevelBuilderInstance::ConfigureLayer(UInstancedStaticMeshComponent* Component, int32 Layer, FName MaterialName)
@@ -574,6 +702,11 @@ void ALevelBuilderInstance::BuildGeometry()
 			GetMaterialLayer(Layer, Settings->VerticalMaterial(Shape.Material))->AddInstance(LBBuild::BoxTransform(Shape));
 			continue;
 		}
+		if (Shape.Kind == ELBShapeKind::Clear && Shape.ActorKind == TEXT("Footprint"))
+		{
+			BuildFoundation(Shape);
+			continue;
+		}
 		if (!BlockLayers.IsValidIndex(Layer))
 		{
 			continue;
@@ -596,6 +729,7 @@ void ALevelBuilderInstance::BuildGeometry()
 	 * AI가 벽을 통과하는 길을 받는다.
 	 */
 	BuildProps();
+	BuildInteriorLights();
 	TArray<UInstancedStaticMeshComponent*> AllLayers(BlockLayers);
 	AllLayers.Append(MaterialLayers);
 	AllLayers.Append(PropLayers);
@@ -662,7 +796,7 @@ int32 ALevelBuilderInstance::SpawnGameplayActorsInternal(bool bIntoLevel)
 		}
 		const FTransform Transform(FRotator(0.0, Shape.Yaw, 0.0),
 			FVector(Shape.Center.X * 100.0, Shape.Center.Y * 100.0, Shape.Z * 100.0 + Mapping->ZOffset
-				+ GetTerrainHeight(FVector2D(Shape.Center.X * 100.0, Shape.Center.Y * 100.0))));
+				+ (Shape.bAbsoluteZ ? 0.f : GetTerrainHeight(FVector2D(Shape.Center.X * 100.0, Shape.Center.Y * 100.0)))));
 		AActor* Actor = World->SpawnActorDeferred<AActor>(Class, Transform, bIntoLevel ? nullptr : this, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn);
 		if (!Actor)
 		{
@@ -988,6 +1122,10 @@ UInstancedStaticMeshComponent* ALevelBuilderInstance::GetPropLayer(FName PropNam
 			{
 				Component->SetCollisionResponseToChannel(Channel, ECR_Block);
 			}
+		}
+		if (!Mapping->bAffectNavigation)
+		{
+			Component->SetCanEverAffectNavigation(false);
 		}
 	}
 	else
@@ -1520,12 +1658,26 @@ void ALevelBuilderInstance::BuildProps()
 	for (const LBDress::FItem& Item : Items)
 	{
 		const FVector At = Item.Transform.GetLocation();
-		const FIntPoint Chunk(FMath::FloorToInt(At.X / 100000.0), FMath::FloorToInt(At.Y / 100000.0));
+		/**
+		 * **칸은 맵 가운데를 칸 가운데로**(반 칸 밀어서) — 예전엔 칸 경계가 원점이라 원점에 놓인 작은 맵(Downtown 140m)도 소품 종류마다 부품이 넷(사분면)으로
+		 * 쪼개졌다. 부품 하나가 패스(깊이 · 바탕 · 그림자)마다 그리기 하나라, 거리 소품 열 종류를 더한 리메이크(대기열 89 ~ 91)에서 그리기가 네 배로 늘었다.
+		 * 큰 맵은 그대로 1km 칸(내비 타일이 제 둘레만 보게).
+		 */
+		const double ChunkShift = CVarDrawSaving.GetValueOnGameThread() != 0 ? 0.5 : 0.0;
+		const FIntPoint Chunk(FMath::FloorToInt(At.X / 100000.0 + ChunkShift), FMath::FloorToInt(At.Y / 100000.0 + ChunkShift));
 		if (UInstancedStaticMeshComponent* Layer = GetPropLayer(Item.Prop, Chunk))
 		{
 			// 지형 위에 앉힌다(평평하게 누른 곳은 0이라 예전과 같다).
 			FTransform OnGround = Item.Transform;
-			OnGround.AddToTranslation(FVector(0.0, 0.0, GetTerrainHeight(FVector2D(OnGround.GetLocation()))));
+			/**
+			 * **스펙이 높이를 적은(`z(3)`) 줄의 소품은 땅을 또 더하지 않는다** — 스펙 높이는 월드 기준이다. 섬 맵(Island)은 섬이 솟은 높이(+3m)가
+			 * 이미 땅에 있고 엄폐 · 건물을 `z(3)`로 올려 놓았는데, 그 줄이 펼친 모래주머니 · 창틀이 `3 + 땅 3 = 6m`에 떠 있었다(사용자 2026-11-19 "모래벽 같은
+			 * 거는 공중에 떠 있음, 섬 맵에"). 보이지 않는 충돌 상자는 `z(3)` 그대로라 둘이 3m 어긋났다. 높이를 안 적은(0) 소품 — 숲 · 흩뿌린 풀 · 돌 — 만 땅을 따른다.
+			 */
+			if (OnGround.GetLocation().Z < 5.0)
+			{
+				OnGround.AddToTranslation(FVector(0.0, 0.0, GetTerrainHeight(FVector2D(OnGround.GetLocation()))));
+			}
 			Batches.FindOrAdd(Layer).Add(OnGround);
 			Counts.FindOrAdd(Item.Prop)++;
 		}
@@ -1615,6 +1767,18 @@ namespace LBTerrain
 		else if (Mirror == TEXT("y")) { P.Y = FMath::Abs(P.Y); }
 		else if (Mirror == TEXT("point") && (P.X < 0.0 || (P.X == 0.0 && P.Y < 0.0))) { P = -P; }
 		return P;
+	}
+
+	/**
+	 * 땅에 까는 판(길 · 주차장 — 바닥 0.5m 밑의 얇은 판)인가. 이런 판은 **둘레 한 칸까지 땅을 0으로** 누른다
+	 * (사용자 2026-12-05 "도로가 허공에 떠 있다"). 땅 높이는 `cell` 간격 점에서만 정하고 사이는 겹선형이라, 칸(Borderland 25m)보다
+	 * 좁은 길은 점이 길 안에 안 떨어져 길 밑이 옆 언덕 높이로 이어졌다 — 누르기가 스무드스텝이라 길에서 10m 떨어진 점도 높이를 꽤 남긴다.
+	 * 재 보니 Borderland 길 위 33%가 0.3m 넘게 뜨고(가장 1.6m) 11%는 묻혔다(`Tools/Probes/road_ground.py`). 한 칸 앞당겨 누르면
+	 * 길에 닿는 칸의 네 점이 모두 0이라 길 밑이 판판하다. 건물 · 엄폐는 그대로(건물은 기초가 내려간다 — 넓히면 언덕이 더 깎인다).
+	 */
+	bool IsGroundSlab(const FLBShape& Shape)
+	{
+		return Shape.Kind == ELBShapeKind::Platform && Shape.Z < 0.5 && Shape.Size.Z <= 0.5;
 	}
 
 	/** 점에서 모양(돌린 상자 · 원)까지 평면 거리(m, 안이면 0). */
@@ -1707,7 +1871,7 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 		{
 			Extent = FVector2D(FCString::Atod(*Shape->Props[TEXT("Width")]), FCString::Atod(*Shape->Props[TEXT("Length")])).Size() * 0.5;
 		}
-		Extent += Reach;
+		Extent += Reach + (LBTerrain::IsGroundSlab(*Shape) ? Cell : 0.0);
 		const int32 X0 = FMath::Clamp(FMath::FloorToInt((Shape->Center.X - Extent + Half.X) / BinSize), 0, BinsX - 1);
 		const int32 X1 = FMath::Clamp(FMath::FloorToInt((Shape->Center.X + Extent + Half.X) / BinSize), 0, BinsX - 1);
 		const int32 Y0 = FMath::Clamp(FMath::FloorToInt((Shape->Center.Y - Extent + Half.Y) / BinSize), 0, BinsY - 1);
@@ -1735,7 +1899,7 @@ TArray<float> ALevelBuilderInstance::ComputeTerrainHeights(const FLBLevelSpec& I
 			const int32 By = FMath::Clamp(FMath::FloorToInt((P.Y + Half.Y) / BinSize), 0, BinsY - 1);
 			for (const FLBShape* Shape : Bins[By * BinsX + Bx])
 			{
-				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape));
+				Nearest = FMath::Min(Nearest, LBTerrain::DistanceToShape(P, *Shape) - (LBTerrain::IsGroundSlab(*Shape) ? Cell : 0.0));
 				if (Nearest <= 0.0)
 				{
 					break;
@@ -1811,7 +1975,8 @@ void ALevelBuilderInstance::BuildTerrain()
 	{
 		TerrainHeights = ComputeTerrainHeights(Spec, TerrainNX, TerrainNY);
 	}
-	if (GroundLandscape || !Spec.bTerrain || (Spec.TerrainHeight <= 0.0 && !Spec.Shapes.ContainsByPredicate([](const FLBShape& Shape) { return Shape.Dig > 0.0; })))
+	// 덧칠이 있으면 평지(`height(0)`)여도 지형을 세운다 — 게임 안 편집기의 붓은 평지에서 시작한다
+	if (GroundLandscape || !Spec.bTerrain || (Spec.TerrainHeight <= 0.0 && TerrainOverlay.IsEmpty() && !Spec.Shapes.ContainsByPredicate([](const FLBShape& Shape) { return Shape.Dig > 0.0; })))
 	{
 		if (TerrainMesh)
 		{
@@ -1837,14 +2002,34 @@ void ALevelBuilderInstance::BuildTerrain()
 		TerrainMesh->RegisterComponent();
 	}
 	const double Cell = Spec.TerrainCell;
-	const FVector2D Half = Spec.Size * 0.5;
-	TerrainHeights = ComputeTerrainHeights(Spec, TerrainNX, TerrainNY);
+	TerrainBase = ComputeTerrainHeights(Spec, TerrainNX, TerrainNY);
+	if (TerrainBase.Num() == 0)
+	{
+		// 평지 + 덧칠 — 바탕은 0(지형 식이 언덕 없이 빈 배열을 내는 경우)
+		TerrainNX = FMath::Max(2, FMath::CeilToInt(Spec.Size.X / Cell) + 1);
+		TerrainNY = FMath::Max(2, FMath::CeilToInt(Spec.Size.Y / Cell) + 1);
+		TerrainBase.SetNumZeroed(TerrainNX * TerrainNY);
+	}
+	if (!TerrainOverlay.IsEmpty() && (TerrainOverlay.NX != TerrainNX || TerrainOverlay.NY != TerrainNY))
+	{
+		UE_LOG(LogLevelBuilder, Warning, TEXT("%s: 덧칠 격자 %dx%d가 지형 %dx%d와 달라 안 쓴다"), *Spec.Name, TerrainOverlay.NX, TerrainOverlay.NY, TerrainNX, TerrainNY);
+		TerrainOverlay = FLBTerrainOverlay();
+	}
+	TerrainHeights = TerrainBase;
+	if (TerrainOverlay.HasHeights())
+	{
+		for (int32 Index = 0; Index < TerrainHeights.Num(); ++Index)
+		{
+			TerrainHeights[Index] += TerrainOverlay.HeightCm[Index];
+		}
+	}
 
 	// ---- 조각마다 메쉬 하나(칸 40 × 40). 이웃 조각과 가장자리 정점을 같이 써서 틈이 없다. 법선은 전체 높이로 잰다(이음매에서 빛이 안 꺾인다).
 	constexpr int32 ChunkCells = 40;
 	const int32 ChunksX = FMath::DivideAndRoundUp(TerrainNX - 1, ChunkCells);
 	const int32 ChunksY = FMath::DivideAndRoundUp(TerrainNY - 1, ChunkCells);
 	const int32 ChunkCount = ChunksX * ChunksY;
+	TerrainChunksX = ChunksX;
 	if (TerrainChunks.Num() == 0 || TerrainChunks[0] != TerrainMesh)
 	{
 		TerrainChunks.Insert(TerrainMesh, 0);
@@ -1867,63 +2052,176 @@ void ALevelBuilderInstance::BuildTerrain()
 			TerrainChunks[Extra]->ClearAllMeshSections();
 		}
 	}
-	const FName MaterialName = !Spec.TerrainMaterial.IsNone() ? Spec.TerrainMaterial : Spec.FloorMaterial;
-	UMaterialInterface* TerrainMaterial = GetDefault<ULevelBuilderSettings>()->FindMaterial(MaterialName);
+	TerrainMaterialName = !Spec.TerrainMaterial.IsNone() ? Spec.TerrainMaterial : Spec.FloorMaterial;
 	for (int32 CY = 0; CY < ChunksY; ++CY)
 	{
 		for (int32 CX = 0; CX < ChunksX; ++CX)
 		{
-			const int32 X0 = CX * ChunkCells;
-			const int32 Y0 = CY * ChunkCells;
-			const int32 X1 = FMath::Min(X0 + ChunkCells, TerrainNX - 1);
-			const int32 Y1 = FMath::Min(Y0 + ChunkCells, TerrainNY - 1);
-			const int32 W = X1 - X0 + 1;
-			TArray<FVector> Vertices;
-			TArray<int32> Triangles;
-			TArray<FVector> Normals;
-			TArray<FVector2D> UVs;
-			TArray<FProcMeshTangent> Tangents;
-			Vertices.Reserve(W * (Y1 - Y0 + 1));
-			for (int32 Y = Y0; Y <= Y1; ++Y)
-			{
-				for (int32 X = X0; X <= X1; ++X)
-				{
-					Vertices.Add(FVector((-Half.X + X * Cell) * 100.0, (-Half.Y + Y * Cell) * 100.0, TerrainHeights[Y * TerrainNX + X]));
-					UVs.Add(FVector2D(X * Cell / 4.0, Y * Cell / 4.0));
-					// 법선 — 이웃 높이 차로(중앙 차분).
-					const float L = TerrainHeights[Y * TerrainNX + FMath::Max(0, X - 1)];
-					const float R = TerrainHeights[Y * TerrainNX + FMath::Min(TerrainNX - 1, X + 1)];
-					const float D = TerrainHeights[FMath::Max(0, Y - 1) * TerrainNX + X];
-					const float U = TerrainHeights[FMath::Min(TerrainNY - 1, Y + 1) * TerrainNX + X];
-					Normals.Add(FVector(L - R, D - U, 2.0 * Cell * 100.0).GetSafeNormal());
-				}
-			}
-			Triangles.Reserve((X1 - X0) * (Y1 - Y0) * 6);
-			for (int32 Y = 0; Y < Y1 - Y0; ++Y)
-			{
-				for (int32 X = 0; X < X1 - X0; ++X)
-				{
-					const int32 I = Y * W + X;
-					// 위에서 보아 시계 방향이 엔진의 앞면(왼손 좌표).
-					Triangles.Append({ I, I + W, I + 1, I + 1, I + W, I + W + 1 });
-				}
-			}
-			UProceduralMeshComponent* Chunk = TerrainChunks[CY * ChunksX + CX];
-			Chunk->CreateMeshSection(0, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
-			if (TerrainMaterial)
-			{
-				Chunk->SetMaterial(0, TerrainMaterial);
-				if (UPhysicalMaterial* Phys = GetDefault<ULevelBuilderSettings>()->FindPhysicalMaterial(MaterialName))
-				{
-					Chunk->SetPhysMaterialOverride(Phys);
-				}
-			}
-			// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
-			Chunk->UpdateBounds();
-			FNavigationSystem::UpdateComponentData(*Chunk);
+			BuildTerrainChunk(CX, CY, false);
 		}
 	}
 	UE_LOG(LogLevelBuilder, Log, TEXT("%s: 지형 %dx%d(칸 %.0fm, 높이 %.0fm, 씨앗 %d, 조각 %d)"), *Spec.Name, TerrainNX, TerrainNY, Cell, Spec.TerrainHeight, Spec.TerrainSeed, ChunkCount);
+}
+
+void ALevelBuilderInstance::BuildTerrainChunk(int32 CX, int32 CY, bool bAsyncCollision)
+{
+	constexpr int32 ChunkCells = 40;
+	const int32 Index = CY * TerrainChunksX + CX;
+	if (!TerrainChunks.IsValidIndex(Index) || !TerrainChunks[Index] || TerrainNX < 2 || TerrainNY < 2)
+	{
+		return;
+	}
+	const double Cell = Spec.TerrainCell;
+	const FVector2D Half = Spec.Size * 0.5;
+	const int32 X0 = CX * ChunkCells;
+	const int32 Y0 = CY * ChunkCells;
+	const int32 X1 = FMath::Min(X0 + ChunkCells, TerrainNX - 1);
+	const int32 Y1 = FMath::Min(Y0 + ChunkCells, TerrainNY - 1);
+	const int32 W = X1 - X0 + 1;
+	const int32 H = Y1 - Y0 + 1;
+	const bool bPaint = TerrainOverlay.HasPaint();
+
+	// 칠 번호마다 한 구역(구역 = 머티리얼 하나). 칠이 없으면 구역 하나 — 예전과 같은 메쉬
+	TArray<uint8> Kinds;
+	if (bPaint)
+	{
+		for (int32 Y = Y0; Y < Y1; ++Y)
+		{
+			for (int32 X = X0; X < X1; ++X)
+			{
+				Kinds.AddUnique(TerrainOverlay.Paint[Y * TerrainNX + X]);
+			}
+		}
+		Kinds.Sort();
+	}
+	else
+	{
+		Kinds.Add(0);
+	}
+
+	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
+	UMaterialInterface* BaseMaterial = Settings->FindMaterial(TerrainMaterialName);
+	UProceduralMeshComponent* Chunk = TerrainChunks[Index];
+	// 통째로 지을 때는 바로 굽는다(세운 직후의 놓기 · 바닥 찾기가 맞아야 한다), 붓질 조각만 뒤에서 — 프레임마다 그 자리에서 구우면 1 km 맵에서 끊겼다
+	Chunk->bUseAsyncCooking = bAsyncCollision;
+	Chunk->ClearAllMeshSections();
+	TArray<int32> Local;
+	for (int32 Section = 0; Section < Kinds.Num(); ++Section)
+	{
+		const uint8 Kind = Kinds[Section];
+		Local.Init(INDEX_NONE, W * H);
+		TArray<FVector> Vertices;
+		TArray<int32> Triangles;
+		TArray<FVector> Normals;
+		TArray<FVector2D> UVs;
+		TArray<FProcMeshTangent> Tangents;
+		auto Vertex = [&](int32 X, int32 Y) -> int32
+		{
+			int32& Slot = Local[(Y - Y0) * W + (X - X0)];
+			if (Slot == INDEX_NONE)
+			{
+				Slot = Vertices.Num();
+				Vertices.Add(FVector((-Half.X + X * Cell) * 100.0, (-Half.Y + Y * Cell) * 100.0, TerrainHeights[Y * TerrainNX + X]));
+				UVs.Add(FVector2D(X * Cell / 4.0, Y * Cell / 4.0));
+				// 법선 — 이웃 높이 차로(중앙 차분).
+				const float L = TerrainHeights[Y * TerrainNX + FMath::Max(0, X - 1)];
+				const float R = TerrainHeights[Y * TerrainNX + FMath::Min(TerrainNX - 1, X + 1)];
+				const float D = TerrainHeights[FMath::Max(0, Y - 1) * TerrainNX + X];
+				const float U = TerrainHeights[FMath::Min(TerrainNY - 1, Y + 1) * TerrainNX + X];
+				Normals.Add(FVector(L - R, D - U, 2.0 * Cell * 100.0).GetSafeNormal());
+			}
+			return Slot;
+		};
+		for (int32 Y = Y0; Y < Y1; ++Y)
+		{
+			for (int32 X = X0; X < X1; ++X)
+			{
+				if (bPaint && TerrainOverlay.Paint[Y * TerrainNX + X] != Kind)
+				{
+					continue;
+				}
+				const int32 A = Vertex(X, Y);
+				const int32 B = Vertex(X + 1, Y);
+				const int32 C = Vertex(X, Y + 1);
+				const int32 D = Vertex(X + 1, Y + 1);
+				// 위에서 보아 시계 방향이 엔진의 앞면(왼손 좌표).
+				Triangles.Append({ A, C, B, B, C, D });
+			}
+		}
+		Chunk->CreateMeshSection(Section, Vertices, Triangles, Normals, UVs, TArray<FColor>(), Tangents, true);
+		UMaterialInterface* Material = BaseMaterial;
+		if (Kind > 0 && TerrainOverlay.PaintMaterials.IsValidIndex(Kind - 1))
+		{
+			if (UMaterialInterface* Painted = Settings->FindMaterial(TerrainOverlay.PaintMaterials[Kind - 1]))
+			{
+				Material = Painted;
+			}
+		}
+		if (Material)
+		{
+			Chunk->SetMaterial(Section, Material);
+		}
+	}
+	if (BaseMaterial)
+	{
+		if (UPhysicalMaterial* Phys = Settings->FindPhysicalMaterial(TerrainMaterialName))
+		{
+			Chunk->SetPhysMaterialOverride(Phys);
+		}
+	}
+	// 내비에 다시 알린다(층과 같은 까닭 — 비어 있을 때 등록된 부품은 내비가 무시했다).
+	Chunk->UpdateBounds();
+	FNavigationSystem::UpdateComponentData(*Chunk);
+}
+
+bool ALevelBuilderInstance::GetTerrainGrid(int32& OutNX, int32& OutNY, double& OutCellCm) const
+{
+	OutNX = TerrainNX;
+	OutNY = TerrainNY;
+	OutCellCm = Spec.TerrainCell * 100.0;
+	return TerrainNX > 1 && TerrainNY > 1 && TerrainHeights.Num() == TerrainNX * TerrainNY && !GroundLandscape;
+}
+
+int32 ALevelBuilderInstance::RefreshTerrainRect(int32 X0, int32 Y0, int32 X1, int32 Y1)
+{
+	if (TerrainNX < 2 || TerrainNY < 2 || TerrainBase.Num() != TerrainNX * TerrainNY || TerrainChunksX <= 0)
+	{
+		return 0;
+	}
+	X0 = FMath::Clamp(X0, 0, TerrainNX - 1);
+	X1 = FMath::Clamp(X1, 0, TerrainNX - 1);
+	Y0 = FMath::Clamp(Y0, 0, TerrainNY - 1);
+	Y1 = FMath::Clamp(Y1, 0, TerrainNY - 1);
+	if (X1 < X0 || Y1 < Y0)
+	{
+		return 0;
+	}
+	const bool bHeights = TerrainOverlay.HasHeights();
+	for (int32 Y = Y0; Y <= Y1; ++Y)
+	{
+		for (int32 X = X0; X <= X1; ++X)
+		{
+			const int32 I = Y * TerrainNX + X;
+			TerrainHeights[I] = TerrainBase[I] + (bHeights ? TerrainOverlay.HeightCm[I] : 0.f);
+		}
+	}
+	// 법선은 이웃 정점을 보니 한 칸 넓게 — 조각 경계 정점은 두 조각이 같이 쓴다
+	constexpr int32 ChunkCells = 40;
+	const int32 ChunksY = FMath::DivideAndRoundUp(TerrainNY - 1, ChunkCells);
+	const int32 CX0 = FMath::Clamp((X0 - 2) / ChunkCells, 0, TerrainChunksX - 1);
+	const int32 CX1 = FMath::Clamp((X1 + 1) / ChunkCells, 0, TerrainChunksX - 1);
+	const int32 CY0 = FMath::Clamp((Y0 - 2) / ChunkCells, 0, ChunksY - 1);
+	const int32 CY1 = FMath::Clamp((Y1 + 1) / ChunkCells, 0, ChunksY - 1);
+	int32 Built = 0;
+	for (int32 CY = CY0; CY <= CY1; ++CY)
+	{
+		for (int32 CX = CX0; CX <= CX1; ++CX)
+		{
+			BuildTerrainChunk(CX, CY, bSkipNavigation);
+			++Built;
+		}
+	}
+	return Built;
 }
 
 void ALevelBuilderInstance::BuildOutskirts()

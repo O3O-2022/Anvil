@@ -440,6 +440,25 @@ bool FForgeOverrideTable::SetField(const UStruct* Struct, void* Data, const FStr
 			? FString::Printf(TEXT("(X=%s,Y=%s)"), *A.TrimStartAndEnd(), *B.TrimStartAndEnd())
 			: FString::Printf(TEXT("(X=%s,Y=%s)"), *Text, *Text);
 	}
+	// 색은 이름(`Green`)으로도 적게 — 모더가 `(R=0,G=1,B=0)`을 외우지 않아도 된다
+	if (const FStructProperty* AsColor = CastField<FStructProperty>(Property);
+		AsColor && AsColor->Struct == TBaseStructure<FLinearColor>::Get() && !Text.StartsWith(TEXT("(")))
+	{
+		const FString Name = Text.TrimStartAndEnd().ToLower();
+		FLinearColor Named = FLinearColor::White;
+		bool bKnown = true;
+		if (Name == TEXT("red")) Named = FLinearColor(1.f, 0.05f, 0.03f);
+		else if (Name == TEXT("green")) Named = FLinearColor(0.1f, 1.f, 0.1f);
+		else if (Name == TEXT("blue")) Named = FLinearColor(0.15f, 0.3f, 1.f);
+		else if (Name == TEXT("yellow")) Named = FLinearColor(1.f, 0.85f, 0.1f);
+		else if (Name == TEXT("orange")) Named = FLinearColor(1.f, 0.4f, 0.03f);
+		else if (Name == TEXT("white")) Named = FLinearColor::White;
+		else bKnown = false;
+		if (bKnown)
+		{
+			Text = FString::Printf(TEXT("(R=%g,G=%g,B=%g,A=1)"), Named.R, Named.G, Named.B);
+		}
+	}
 	if (!Property->ImportText_Direct(*Text, ValuePtr, nullptr, PPF_None))
 	{
 		if (OutError)

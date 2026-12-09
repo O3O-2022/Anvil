@@ -11,8 +11,13 @@ and a tabbed workbench window puts it all one click away.
 
 UE 5.5 · Win64 · C++ · no game-module dependency · [한국어](README.ko.md)
 
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/PTPV93Zd59)
+[![Unreal Engine 5.5](https://img.shields.io/badge/Unreal_Engine-5.5-0E1128?logo=unrealengine&logoColor=white)](#install)
+[![Version 2.1](https://img.shields.io/badge/version-2.1-F0A030)](#new-in-21-2026-12)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/jHMqFSDtq)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
+
+<img src="Docs/images/anvil_hero.svg" width="820" alt="Animated: a level spec types in line by line and the map pieces appear, then LB.Check marks it fair">
 
 <img src="Docs/images/anvil_tabs.gif" width="820" alt="Anvil workbench — the six tabs">
 
@@ -45,6 +50,45 @@ Anvil knows nothing about your game. It finds classes by reflection, and everyth
 | Anything | Asset, Blueprint-graph and actor operations from the console, scripts or an AI agent | nothing |
 
 Nothing needs all four. Use the console and the request file alone if that's all you want.
+
+## Quick start
+
+```bash
+cd <YourProject>/Plugins
+git clone https://github.com/O3O-2022/Anvil.git Forge      # the folder name keeps old scripts working
+cd .. && python Plugins/Forge/Tools/forge.py build         # finds UE 5.5 and your .uproject by itself
+```
+
+Open the editor, then **Tools ▸ Anvil** — or type in the console:
+
+```
+Forge.Help                               ; every command, grouped
+Forge.Asset.List /Game                   ; what is in the project
+LB.Build Crossroads                      ; raise Config/Levels/Crossroads.lvl as a blockout
+LB.Check Crossroads                      ; sight lines, routes, cover, fairness → Saved/LevelBuilder/
+WB.AutoAll XY                            ; a Widget Blueprint for every C++ widget parent named XY*
+```
+
+Without the editor at all: `python Plugins/Forge/Tools/forge.py level plot Crossroads` draws a spec from above.
+
+<img src="Docs/images/anvil_spec_to_plan.png" width="820" alt="A level spec on the left, the plan view it produces on the right">
+
+## New in 2.1 (2026-12)
+
+Three more weeks of a shipping game's map work, folded back in. Every piece is opt-in per spec line, and none of it knows your game —
+furniture, lamps and street props are names you map to your own meshes in **Project Settings ▸ Level Builder**.
+
+| Area | What | Spec |
+| --- | --- | --- |
+| Streets | Paved roads grow **sidewalks, curbs, crossings, traffic lights, street lamps, signs, parked cars and bus stops** | `Level … streets=on` · per road `Platform … mat=Asphalt class=main\|local\|alley\|none sidewalk=1.5 parking=0.2 lights=off` |
+| Interiors | Rooms filled by building use — warehouse, barracks, house, office, school, clinic, shop, church, factory, garage … — doors kept clear | `Building … floors(2) furnish=barracks` |
+| Real-world shells | Gable, hip and parapet roofs, eaves, chimneys, balconies, storefronts, canopies, pilotis; quonset huts, villas, apartment blocks | `Building … type=quonset` · `Trim … pitch(20)` |
+| Interior lights | One shadowless ceiling light per room, so hundreds of rooms stay cheap; `lb.InteriorLights 0` turns them off | Project Settings ▸ *Light Lumens* |
+| Painted terrain | Heights and paint layers from an in-game editor ride next to the spec as two PNGs instead of megabytes of text | `Terrain … overlay=<name> paintmats=Grass,Dirt` |
+| Water · poles | Map-wide water at an absolute height; thin poles that don't punch holes in the navmesh | `absz` · prop *Affect Navigation* |
+| Widget Builder | The 5,000-line editor file split by topic (core · theme · frame · check · layout · auto · shot · skin) — same commands, faster rebuilds | — |
+
+<img src="Docs/images/anvil_level_gallery.png" width="820" alt="Plan views of four level specs: streets, a village, an 8 km forest map, a small arena">
 
 ## New: tools moved in from a shipping game (2026-11)
 
@@ -204,7 +248,7 @@ what, how to run the editor unattended, and the traps (quoting, BOMs, `Live Codi
 
 ## Install
 
-1. Copy this folder to `<Project>/Plugins/Forge` (or add it as a git submodule at that path).
+1. Copy this folder to `<Project>/Plugins/Forge` (or `git clone https://github.com/O3O-2022/Anvil.git Plugins/Forge`, or a submodule at that path).
 2. Regenerate project files and build the editor target (`python Plugins/Forge/Tools/forge.py build`).
 3. **Project Settings ▸ Plugins ▸ Widget Builder**: set *Default Prefix* (your C++ class prefix) and *Default Folder*.
    **Project Settings ▸ Plugins ▸ Forge**: balance table source, request file.
@@ -231,9 +275,13 @@ RequestFile=Saved/ForgeRequest.txt
 
 ## Community
 
-- **Discord**: questions, bug reports, show what you built → https://discord.gg/PTPV93Zd59
+- **Discord**: questions, bug reports, show what you built → https://discord.gg/jHMqFSDtq
 - **Ko-fi**: if Anvil saves you time → https://ko-fi.com/zip_yogurt
 
 ---
 
-<sub>Born inside **CombatBox** (a UE 5.5 sandbox), then cut loose so any project can use it. See [LICENSE](LICENSE).</sub>
+## License
+
+[MIT](LICENSE) — use it in commercial and free games, change it, ship it. A credit line is welcome, not required.
+
+<sub>Born inside **CombatBox** (a UE 5.5 war sandbox), then cut loose so any project can use it. The level pictures are real maps from that game.</sub>

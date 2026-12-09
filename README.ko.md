@@ -10,8 +10,13 @@
 
 UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
 
-[![Discord](https://img.shields.io/badge/Discord-참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/PTPV93Zd59)
+[![Unreal Engine 5.5](https://img.shields.io/badge/Unreal_Engine-5.5-0E1128?logo=unrealengine&logoColor=white)](#설치)
+[![Version 2.1](https://img.shields.io/badge/version-2.1-F0A030)](#21에서-새로-생긴-것-2026-12)
+[![License: MIT](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
+[![Discord](https://img.shields.io/badge/Discord-참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/jHMqFSDtq)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-후원-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
+
+<img src="Docs/images/anvil_hero.svg" width="820" alt="레벨 스펙이 한 줄씩 써지면 맵 조각이 나타나고 LB.Check가 판정하는 애니메이션">
 
 <img src="Docs/images/anvil_tabs.gif" width="820" alt="Anvil 작업대 — 여섯 탭">
 
@@ -40,6 +45,45 @@ Anvil은 게임을 모른다. 클래스는 리플렉션으로 찾고, 게임에 
 | 무엇이든 | 에셋 · 블루프린트 그래프 · 액터 조작을 콘솔 · 스크립트 · AI 에이전트로 | 없음 |
 
 넷을 다 쓸 필요는 없다. 콘솔과 부탁 파일만 써도 된다.
+
+## 빠른 시작
+
+```bash
+cd <프로젝트>/Plugins
+git clone https://github.com/O3O-2022/Anvil.git Forge      # 폴더 이름을 Forge로 두면 옛 스크립트가 그대로 돈다
+cd .. && python Plugins/Forge/Tools/forge.py build         # UE 5.5와 .uproject를 스스로 찾는다
+```
+
+에디터를 열고 **도구 ▸ Anvil**, 또는 콘솔에:
+
+```
+Forge.Help                               ; 모든 명령을 묶음별로
+Forge.Asset.List /Game                   ; 프로젝트에 있는 것
+LB.Build Crossroads                      ; Config/Levels/Crossroads.lvl을 블록아웃으로 세운다
+LB.Check Crossroads                      ; 시야선 · 길 · 엄폐 · 공정성 → Saved/LevelBuilder/
+WB.AutoAll XY                            ; XY로 시작하는 C++ 위젯 부모마다 위젯 블루프린트
+```
+
+에디터 없이도: `python Plugins/Forge/Tools/forge.py level plot Crossroads`가 스펙을 위에서 본 그림으로 그린다.
+
+<img src="Docs/images/anvil_spec_to_plan.png" width="820" alt="왼쪽 레벨 스펙, 오른쪽 그것으로 그린 평면도">
+
+## 2.1에서 새로 생긴 것(2026-12)
+
+출시 중인 게임에서 세 주 동안 만든 맵 도구를 다시 담았다. 전부 스펙 줄마다 켜는 것이고 게임을 모른다 — 가구 · 등 · 길가 소품은
+**프로젝트 설정 ▸ Level Builder**에서 내 메쉬 이름에 잇는다.
+
+| 영역 | 무엇 | 스펙 |
+| --- | --- | --- |
+| 거리 | 포장길에 **인도 · 연석 · 횡단보도 · 신호등 · 가로등 · 표지 · 세운 차 · 정류장** | `Level … streets=on` · 길마다 `Platform … mat=Asphalt class=main\|local\|alley\|none sidewalk=1.5 parking=0.2 lights=off` |
+| 실내 | 건물 쓰임대로 방을 채운다 — 창고 · 막사 · 집 · 사무실 · 학교 · 병원 · 가게 · 교회 · 공장 · 차고 …, 문 앞은 비운다 | `Building … floors(2) furnish=barracks` |
+| 실제 같은 겉모습 | 박공 · 모임 · 평 지붕, 처마 · 굴뚝 · 발코니 · 가게 앞 · 캐노피 · 필로티, 반원 막사 · 빌라 · 아파트 | `Building … type=quonset` · `Trim … pitch(20)` |
+| 실내 등 | 방마다 그림자 없는 천장 등 하나(방이 수백 개여도 가볍게), `lb.InteriorLights 0`으로 끈다 | 프로젝트 설정 ▸ *Light Lumens* |
+| 칠한 땅 | 게임 안 편집기가 깎고 칠한 땅을 스펙 옆 PNG 둘로(글자 수 MB 대신) | `Terrain … overlay=<이름> paintmats=Grass,Dirt` |
+| 물 · 기둥 | 맵 전체 물을 절대 높이로, 가는 기둥은 내비메시에 구멍을 안 낸다 | `absz` · 소품 *Affect Navigation* |
+| 위젯 빌더 | 5천 줄 에디터 파일을 주제별로 나눴다(core · theme · frame · check · layout · auto · shot · skin) — 명령은 같고 빌드는 빠르다 | — |
+
+<img src="Docs/images/anvil_level_gallery.png" width="820" alt="레벨 스펙 넷의 평면도: 거리, 마을, 8km 숲 맵, 작은 전장">
 
 ## 새 기능: 출시 게임에서 옮겨 온 도구(2026-11)
 
@@ -197,7 +241,7 @@ python Plugins/Forge/Tools/forge.py guard status     # 손본 WBP 문지기
 
 ## 설치
 
-1. 이 폴더를 `<프로젝트>/Plugins/Forge`에 베낀다(그 자리에 git 서브모듈로 넣어도 된다)
+1. 이 폴더를 `<프로젝트>/Plugins/Forge`에 베낀다(`git clone https://github.com/O3O-2022/Anvil.git Plugins/Forge`나 서브모듈도 된다)
 2. 프로젝트 파일을 다시 만들고 에디터 타깃을 빌드한다(`python Plugins/Forge/Tools/forge.py build`)
 3. **프로젝트 설정 ▸ 플러그인 ▸ Widget Builder**: *Default Prefix*(C++ 클래스 접두어) · *Default Folder*.
    **프로젝트 설정 ▸ 플러그인 ▸ Forge**: 수치표 원본 · 부탁 파일
@@ -224,9 +268,13 @@ RequestFile=Saved/ForgeRequest.txt
 
 ## 함께하기
 
-- **Discord**: 질문 · 버그 · 만든 것 자랑 → https://discord.gg/PTPV93Zd59
+- **Discord**: 질문 · 버그 · 만든 것 자랑 → https://discord.gg/jHMqFSDtq
 - **Ko-fi**: Anvil이 시간을 아껴 줬다면 → https://ko-fi.com/zip_yogurt
 
 ---
 
-<sub><b>CombatBox</b>(UE 5.5 샌드박스) 안에서 자라, 어느 프로젝트에서나 쓰게 떼어 냈다. [LICENSE](LICENSE) 참고.</sub>
+## 라이선스
+
+[MIT](LICENSE) — 상업 · 무료 게임에 넣고, 고치고, 출시해도 된다. 크레딧 한 줄은 반갑지만 필수는 아니다.
+
+<sub><b>CombatBox</b>(UE 5.5 전쟁 샌드박스) 안에서 자라, 어느 프로젝트에서나 쓰게 떼어 냈다. 레벨 그림은 그 게임의 실제 맵이다.</sub>

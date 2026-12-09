@@ -185,7 +185,9 @@ def rebake_gameplay(names, check=False, old_dir="", after_bake=None, map_dir=MAP
             warn(f"{name}: 레벨 빌더 없음")
             continue
         inst = insts[0]
-        baked = [a for a in unreal.EditorLevelLibrary.get_all_level_actors() if str(a.get_folder_path()).startswith("LevelBuilder/")]
+        # 맵 밖 배경(`LevelBuilder/Backdrop` — 게임 쪽 스크립트가 따로 놓는다)은 게임 액터가 아니다 — 지우면 굳히기가 다시 세우지 않아 배경이 사라졌다(2026-12-04)
+        baked = [a for a in unreal.EditorLevelLibrary.get_all_level_actors()
+                 if str(a.get_folder_path()).startswith("LevelBuilder/") and str(a.get_folder_path()) != "LevelBuilder/Backdrop"]
         kinds = {}
         for a in baked:
             k = str(a.get_folder_path()).split("/", 1)[1]

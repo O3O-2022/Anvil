@@ -94,10 +94,30 @@ struct LEVELBUILDER_API FLBPropMapping
 
 	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
 	bool bCastShadow = true;
+	/**
+	 * 끄면 부딪혀도 내비메시를 안 판다 — 가는 기둥(신호등 · 가로등 · 표지판, 대기열 90). 길가 기둥마다 내비에 작은 구멍이 나면 인도 내비가 조각나고
+	 * 동적 내비 타일이 그만큼 무거워진다. 사람은 기둥에 부딪혀 비켜 간다(AI 길은 기둥 하나 폭만큼 어긋날 뿐).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	bool bAffectNavigation = true;
 
 	/** 이 거리(cm) 밖에서는 안 그린다. 0이면 늘. 작은 소품은 멀리서 안 보이니 그리지 않는다(저사양). */
 	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
 	float CullDistance = 0.f;
+
+	/**
+	 * **천장 등의 빛**(루멘, 대기열 82 — 사용자 "건물내부 디테일이나 라이트"). 0이 아니면 가구 펼치기가 방마다 하나 고른 등(`Light=1`)에 그림자 없는 점광을
+	 * 단다. 등 메쉬 자체는 빛나는 재질이라 빛이 없어도 켜진 등으로 보인다 — 빛은 방 하나에 하나뿐(대규모 전투에서 수백 개가 되지 않게), 끄는 것은 `lb.InteriorLights 0`.
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	float LightLumens = 0.f;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	FLinearColor LightColor = FLinearColor(1.f, 0.85f, 0.7f);
+
+	/** 빛 자리 — 메쉬 원점(천장 면)에서 위아래(cm). 갓 밑에 두어야 천장이 갓 그림자 없이 고르게 밝다. */
+	UPROPERTY(Config, EditAnywhere, Category = "Level Builder")
+	float LightOffsetZ = -30.f;
 };
 
 /**

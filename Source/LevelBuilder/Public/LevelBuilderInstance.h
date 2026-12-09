@@ -10,6 +10,27 @@
 class UInstancedStaticMeshComponent;
 
 /**
+ * **땅 덧칠** — 스펙 지형 위에 더하는 높이와 칸마다의 재질(게임 안 편집기의 붓 · 칠하기, 맵 폴더의 `height.png` · `paint.png`).
+ * 격자는 지형과 같다(정점 `NX × NY`, 칸 `Terrain cell()`). 칠은 정점 (x, y)의 북동쪽 칸 — 마지막 줄 · 칸은 안 쓴다(배열을 하나로 두려고).
+ * 스펙 글자가 아니라 따로 받는 까닭: 칸 6만 개의 숫자를 글자 줄로 들고 다니면 스펙이 수 MB가 되고, 붓질마다 다시 읽게 된다.
+ */
+struct LEVELBUILDER_API FLBTerrainOverlay
+{
+	int32 NX = 0;
+	int32 NY = 0;
+	/** 더할 높이(cm) — 비거나 크기가 다르면 안 더한다. */
+	TArray<float> HeightCm;
+	/** 칸 재질 번호 — 0 = 지형 바탕 재질, k = `PaintMaterials[k - 1]`. */
+	TArray<uint8> Paint;
+	/** 칠 번호 → 설정 `Materials`의 이름. */
+	TArray<FName> PaintMaterials;
+
+	bool HasHeights() const { return NX > 1 && NY > 1 && HeightCm.Num() == NX * NY; }
+	bool HasPaint() const { return NX > 1 && NY > 1 && Paint.Num() == NX * NY; }
+	bool IsEmpty() const { return !HasHeights() && !HasPaint(); }
+};
+
+/**
  * **스펙 한 장을 세운 것.** 레벨에 놓고 `Spec Name`을 적으면 에디터에서 바로 블록아웃이 서고, 판 중에는 서버가 세워 복제한다.
  *
  * 블록아웃은 **층마다 인스턴스 메쉬 하나**다(바닥 · 울타리/벽 · 덩어리 · 낮은 엄폐 · 높은 엄폐 · 판) — 상자가 수백 개여도 그리기는
@@ -29,9 +50,34 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void OnConstruction(const FTransform& Transform) override;
 	virtual void BeginPlay() override;
+	/** 판 중 세운 게임 액터(물 · 본진 …)도 같이 치운다 — 게임 안 편집기가 땅을 다시 세울 때마다 옛 물이 남아 겹겹이 쌓였다. */
+	virtual void Destroyed() override;
 
 	/** 서버: 스펙 파일(`<Spec Directory>/<이름>.lvl`)을 읽어 세운다. 게임 액터까지 **지금** 세운다 — 게임 모드의 `InitGame`에서 불러야 본진이 첫 배치에 잡힌다. */
 	static ALevelBuilderInstance* SpawnFromSpec(UWorld* World, const FString& SpecName, FString& OutError);
+
+	/**
+	 * 서버: **스펙 글자를 바로** 세운다(파일 없이 — 게임이 제 파일에 글자를 품고 다닐 때, 패키지에는 `Config/Levels`가 없다).
+	 * `bNavigation`이면 설정(`bBuildNavigation`)대로 내비 경계 · 내비메시까지. 편집 중에는 끄고 판에서만 켠다.
+	 */
+	static ALevelBuilderInstance* SpawnFromSpecText(UWorld* World, const FString& SpecName, const FString& Text, bool bNavigation, FString& OutError,
+		const FLBTerrainOverlay* Overlay = nullptr);
+
+	// ---- 땅 덧칠(게임 안 편집기 — 붓질 동안 덩어리만 다시 짓는다)
+
+	/** 지형 격자(정점 수 · 칸 cm). 지형이 없으면 거짓. 원점은 맵 남서 구석(−크기/2). */
+	bool GetTerrainGrid(int32& OutNX, int32& OutNY, double& OutCellCm) const;
+	/** 스펙만으로 낸 높이(cm, 덧칠 전). */
+	const TArray<float>& GetTerrainBaseHeights() const { return TerrainBase; }
+	/** 지금 땅 높이(cm, 바탕 + 덧칠). */
+	const TArray<float>& GetTerrainHeightsCm() const { return TerrainHeights; }
+	FLBTerrainOverlay& AccessTerrainOverlay() { return TerrainOverlay; }
+	const FLBTerrainOverlay& GetTerrainOverlay() const { return TerrainOverlay; }
+	/**
+	 * 정점 `X0..X1 × Y0..Y1`(포함)의 높이를 덧칠로 다시 셈하고 **닿은 조각만** 다시 짓는다(법선이 이웃을 보니 한 칸 넓게).
+	 * 돌려준 값은 다시 지은 조각 수. 편집 중(`bSkipNavigation`)에는 충돌을 뒤에서 굽는다 — 붓질 프레임이 충돌 굽기를 기다리지 않게.
+	 */
+	int32 RefreshTerrainRect(int32 X0, int32 Y0, int32 X1, int32 Y1);
 
 	/** 파일을 찾아 읽는다. 이름만 주면 설정 폴더, 경로면 그대로. */
 	static bool LoadSpecText(const FString& SpecName, FString& OutText, FString& OutPath);
@@ -85,6 +131,8 @@ public:
 	 */
 	static TArray<float> ComputeTerrainHeights(const FLBLevelSpec& InSpec, int32& OutNX, int32& OutNY);
 	const TArray<FString>& GetErrors() const { return Errors; }
+	/** 실내 빛을 숨기거나 보인다(`lb.InteriorLights`를 바꿀 때). 빛 수를 돌려준다. */
+	int32 SetInteriorLightsVisible(bool bVisible);
 
 private:
 	/** 서버가 채우고 손님에게 간다. */
@@ -95,6 +143,25 @@ private:
 	void OnRep_SpecText();
 
 	void ApplySpecText(const FString& Text);
+
+	/**
+	 * **덧칠 파일을 읽는다**(`Terrain … overlay=<이름>` — 게임 안 편집기의 `.lvl` 내보내기). 스펙 파일 옆 그림에서 읽고, 굽기(`.umap`)를 위해
+	 * 아래 저장 칸에 베낀다 — 쿠킹한 판에는 `.lvl`도 그림도 없어서 맵에 저장된 숫자로 다시 짓는다. 코드가 넘긴 덧칠(편집기)이 있으면 안 읽는다.
+	 */
+	void LoadOverlayFromSpec();
+	UPROPERTY()
+	int32 SavedOverlayNX = 0;
+	UPROPERTY()
+	int32 SavedOverlayNY = 0;
+	UPROPERTY()
+	TArray<float> SavedOverlayHeightCm;
+	UPROPERTY()
+	TArray<uint8> SavedOverlayPaint;
+	UPROPERTY()
+	TArray<FName> SavedOverlayMaterials;
+	/** 코드가 `SpawnFromSpecText`로 덧칠을 넘겼나(그때는 파일 · 저장 칸을 안 본다). */
+	bool bOverlayFromCode = false;
+
 	/** 이 판에서 한 번이라도 세웠나(저장 안 함) — 쿠킹한 게임은 맵에 놓인 액터의 구성 스크립트를 다시 돌리지 않아 `BeginPlay`가 세운다. */
 	bool bBuiltThisSession = false;
 	void BuildGeometry();
@@ -121,6 +188,19 @@ private:
 	UInstancedStaticMeshComponent* GetPropLayer(FName PropName, FIntPoint Chunk = FIntPoint::ZeroValue);
 	/** 스펙의 `Prop` 줄 + 저절로 꾸미기(`ULevelBuilderSettings`의 Dressing). */
 	void BuildProps();
+
+	/**
+	 * **실내 빛**(대기열 82) — 가구 펼치기가 `Light=1`을 단 천장 등마다 점광 하나(그림자 — 대기열 86)(`LevelBuilderLights.cpp`). 손님도 같은 스펙으로 같은 빛을
+	 * 세운다(보이는 것뿐이라 복제하지 않는다), 전용 서버는 안 세운다. `lb.InteriorLights 0`이면 숨긴다(화질 최저 단계가 끈다).
+	 */
+	void BuildInteriorLights();
+	/**
+	 * **건물 기초**(대기열 86, `LevelBuilderFoundation.cpp`) — 건물 발자국(`Clear` · `Footprint`) 밑 땅을 재어 가장 낮은 땅까지 기초 상자를 내린다.
+	 * 건물은 스펙 높이에 서고 땅은 따로 구워져(랜드스케이프) 둘이 어긋나면 비탈 쪽 밑이 비어 건물이 떠 보였다.
+	 */
+	void BuildFoundation(const FLBShape& Footprint);
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<class UPointLightComponent>> InteriorLights;
 	/** 꾸미기가 엄폐를 덮을 수 있나(그 소품이 설정에 있나) — 덮으면 상자는 보이지 않는 충돌만 남는다. */
 	bool WillDressCover(const FLBShape& Shape) const;
 
@@ -142,9 +222,16 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<class UProceduralMeshComponent>> TerrainChunks;
 	TArray<float> TerrainHeights;
+	/** 덧칠 전 높이(`TerrainHeights` = 이것 + 덧칠). */
+	TArray<float> TerrainBase;
+	FLBTerrainOverlay TerrainOverlay;
 	int32 TerrainNX = 0;
 	int32 TerrainNY = 0;
+	int32 TerrainChunksX = 0;
+	FName TerrainMaterialName;
 	void BuildTerrain();
+	/** 조각 하나(칸 40 × 40)를 칠 번호마다 한 구역으로 짓는다. */
+	void BuildTerrainChunk(int32 CX, int32 CY, bool bAsyncCollision);
 
 	/** 맵 밖 땅(`Level … outskirts(…)` · `bounds=open`, 대기열 935 · 947) — 조각 넷(동서남북 띠). 걸을 수 없는 겉모습뿐이지만 충돌은 있다(비행기가 산을 뚫지 않게). */
 	UPROPERTY(Transient)
@@ -154,4 +241,6 @@ private:
 	FLBLevelSpec Spec;
 	TArray<FString> Errors;
 	bool bGameplaySpawned = false;
+	/** `SpawnFromSpecText(… bNavigation=false)` — 판이 시작할 때도 내비를 안 세운다(게임 안 편집기). */
+	bool bSkipNavigation = false;
 };

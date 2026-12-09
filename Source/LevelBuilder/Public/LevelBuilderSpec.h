@@ -104,6 +104,12 @@ struct LEVELBUILDER_API FLBShape
 	/** 바닥에서 얼마나 떠 있나. */
 	double Z = 0.0;
 	double Yaw = 0.0;
+	/**
+	 * **기울기**(도, 장식 `Trim`만 — 대기열 91). 경사 지붕 · 차양 · 아치 지붕 조각. 충돌 상자(벽 · 덩어리 · 판)는 늘 0 — 검사(`LB.Check`) ·
+	 * 내비 · 문 자리 셈이 전부 "Yaw만 도는 상자"를 가정한다. 거울(x · y)이면 Roll이 뒤집힌다(`MirrorOf`).
+	 */
+	double Pitch = 0.0;
+	double Roll = 0.0;
 	bool bHasYaw = false;
 	int32 Team = INDEX_NONE;
 	double Radius = 0.0;
@@ -123,6 +129,11 @@ struct LEVELBUILDER_API FLBShape
 	bool bGround = false;
 	/** 그림 없이 충돌만(보이지 않는 경계 벽 — `Level … bounds=open`). */
 	bool bInvisible = false;
+	/**
+	 * **높이를 땅에서 안 잰다**(`absz` — 게임 액터만). 보통 액터는 제 가운데 땅 높이 + `z`에 서는데, 맵 전체를 덮는 물(게임 안 편집기의 수위)은
+	 * 가운데 땅이 언덕이든 골이든 같은 높이여야 한다 — `z`가 곧 월드 높이(m).
+	 */
+	bool bAbsoluteZ = false;
 	FString MirrorName;
 	int32 MirrorTeam = INDEX_NONE;
 	/** 그리드 머티리얼 이름(`mat=Metal` — 설정의 `Materials`). 비우면 그 층의 기본값. */
@@ -187,6 +198,12 @@ struct LEVELBUILDER_API FLBLevelSpec
 	bool bNavRoads = false;
 
 	/**
+	 * **거리**(`Level … streets=on`, 대기열 90) — 포장길(`Platform … mat=Asphalt` 얇은 판)마다 인도 · 연석 · 횡단보도 · 신호등 · 가로등 · 표지 · 세운 차 ·
+	 * 정류장을 붙인다(`LevelBuilderStreets.cpp`). 길 줄의 `class=main|local|alley|none` · `sidewalk=` · `parking=` · `lights=off`가 덮는다. 기본은 꺼짐 — 맵마다 켠다.
+	 */
+	bool bStreets = false;
+
+	/**
 	 * **지형**(`Terrain height(14) scale(120) seed(3) cell(5) clear(18) edge(30) mat=Grass`) — 평평한 바닥 대신 언덕 · 골짜기. 본진 ·
 	 * 거점 · 건물 · 물건 · 탈것 자리 둘레(`clear` m)와 맵 가장자리(`edge` m)는 평평하게 누른다 — 건물이 언덕에 박히거나 뜨지 않게, 울타리
 	 * 벽이 땅에 묻히지 않게. 대칭 맵이면 지형도 대칭(공정성). 없으면 예전처럼 평평한 판.
@@ -205,6 +222,12 @@ struct LEVELBUILDER_API FLBLevelSpec
 	double TerrainRidgeScale = 2400.0;
 	double TerrainRidgeClear = 700.0;
 	FName TerrainMaterial;
+	/**
+	 * **덧칠 파일**(`Terrain … overlay=<이름> paintmats=Grass,Dirt,…`) — 게임 안 편집기가 내보낸 `.lvl` 옆 `<이름>.height.png`(16비트, 32768 = 0, 1 = 1 cm) ·
+	 * `<이름>.paint.png`(8비트 칠 번호, k = `paintmats`의 k번째). 붓으로 깎은 땅을 글자 줄로 들면 스펙이 수 MB가 되어 그림 둘로 따로 든다.
+	 */
+	FString TerrainOverlayFile;
+	TArray<FName> TerrainOverlayMaterials;
 	/** 대칭 · 울타리까지 펼친 물건 전부. */
 	TArray<FLBShape> Shapes;
 

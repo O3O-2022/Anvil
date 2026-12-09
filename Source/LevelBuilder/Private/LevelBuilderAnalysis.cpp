@@ -225,7 +225,7 @@ FVector2D FLBReport::ToWorld(int32 X, int32 Y) const
 	return Origin + FVector2D((X + 0.5) * Cell, (Y + 0.5) * Cell);
 }
 
-FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FString>& ParseErrors)
+FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FString>& ParseErrors, const FLBTerrainOverlay* Overlay)
 {
 	const ULevelBuilderSettings* Settings = GetDefault<ULevelBuilderSettings>();
 	FLBReport R;
@@ -292,7 +292,21 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 	// ---- 지형 — 칸 가운데 높이(정점 표를 겹선형으로).
 	{
 		int32 NX = 0, NY = 0;
-		const TArray<float> Heights = ALevelBuilderInstance::ComputeTerrainHeights(Spec, NX, NY);
+		TArray<float> Heights = ALevelBuilderInstance::ComputeTerrainHeights(Spec, NX, NY);
+		// 편집기 덧칠(붓 · 길 맞춤) — 스펙만 보면 붓으로 올린 언덕이 시야를 가리는 것을 몰랐다. 평지(`height(0)`)는 바탕 표가 비어 0 바탕을 깐다(인스턴스도 덧칠이 있으면 그렇게 짓는다)
+		if (Heights.Num() == 0 && Overlay && Overlay->HasHeights() && Spec.bTerrain && Spec.TerrainCell > 0.0)
+		{
+			NX = FMath::Max(2, FMath::CeilToInt(Spec.Size.X / Spec.TerrainCell) + 1);
+			NY = FMath::Max(2, FMath::CeilToInt(Spec.Size.Y / Spec.TerrainCell) + 1);
+			Heights.SetNumZeroed(NX * NY);
+		}
+		if (Overlay && Overlay->HasHeights() && Overlay->NX == NX && Overlay->NY == NY && Heights.Num() == NX * NY)
+		{
+			for (int32 I = 0; I < Heights.Num(); ++I)
+			{
+				Heights[I] += Overlay->HeightCm[I];
+			}
+		}
 		if (Heights.Num() > 0)
 		{
 			R.Terrain.SetNumUninitialized(N);
@@ -635,7 +649,9 @@ FLBReport FLevelBuilderAnalysis::Run(const FLBLevelSpec& Spec, const TArray<FStr
 		TArray<FString> StairHits;
 		for (const FLBShape& Keep : Spec.Shapes)
 		{
-			if (Keep.Kind != ELBShapeKind::Clear)
+			// 가구 방(`Room`)은 잡동사니만 막는 칸이다 — 가구 · 칸막이가 거기 있는 것이 정상이다
+			// 건물 발자국(`Footprint`)은 기초를 내릴 자리일 뿐 — 그 안의 벽 · 가구가 막힘이 아니다
+			if (Keep.Kind != ELBShapeKind::Clear || Keep.ActorKind == TEXT("Room") || Keep.ActorKind == TEXT("Footprint"))
 			{
 				continue;
 			}
