@@ -81,9 +81,22 @@ WB.AutoAll XY                            ; XY로 시작하는 C++ 위젯 부모�
 | 실내 등 | 방마다 그림자 없는 천장 등 하나(방이 수백 개여도 가볍게), `lb.InteriorLights 0`으로 끈다 | 프로젝트 설정 ▸ *Light Lumens* |
 | 칠한 땅 | 게임 안 편집기가 깎고 칠한 땅을 스펙 옆 PNG 둘로(글자 수 MB 대신) | `Terrain … overlay=<이름> paintmats=Grass,Dirt` |
 | 물 · 기둥 | 맵 전체 물을 절대 높이로, 가는 기둥은 내비메시에 구멍을 안 낸다 | `absz` · 소품 *Affect Navigation* |
+| 작업대 | 스펙 · 블루프린트 찾기 칸, 색으로 가른 검사 보고서(경고 주황 · 오류 빨강), 이름이 안 잘리는 고정 너비 수치표 칸 + 가로 스크롤, 칸이 맞는 에셋 목록, 따로 떼어 빨갛게 한 지우기, 제목 줄의 판 번호 · 도움말 | 도구 ▸ Anvil |
 | 위젯 빌더 | 5천 줄 에디터 파일을 주제별로 나눴다(core · theme · frame · check · layout · auto · shot · skin) — 명령은 같고 빌드는 빠르다 | — |
 
 <img src="Docs/images/anvil_level_gallery.png" width="820" alt="레벨 스펙 넷의 평면도: 거리, 마을, 8km 숲 맵, 작은 전장">
+
+## Anvil로 만든 것
+
+아래는 전부 이 플러그인으로 짓고 있는 실제 게임이다 — 글자 스펙으로 세운 맵, `furnish=`로 채운 방, `.layout` 명세로 만든 화면.
+
+<img src="Docs/images/anvil_spec_to_game.jpg" width="820" alt="시가지: 글자 스펙, 평면도, 게임 안에서 세운 맵">
+
+<img src="Docs/images/anvil_maps.jpg" width="820" alt="하늘에서 본 맵 셋: 시가지, 공장, 농촌">
+
+<img src="Docs/images/anvil_interiors.jpg" width="820" alt="종류대로 가구를 채운 건물 안: 아파트, 사무실, 진료소, 가게, 창고, 막사, 교회">
+
+<img src="Docs/images/anvil_ui.jpg" width="820" alt="게임 화면 둘과 그것을 만든 배치 명세">
 
 ## 새 기능: 출시 게임에서 옮겨 온 도구(2026-11)
 

@@ -86,9 +86,22 @@ furniture, lamps and street props are names you map to your own meshes in **Proj
 | Interior lights | One shadowless ceiling light per room, so hundreds of rooms stay cheap; `lb.InteriorLights 0` turns them off | Project Settings ▸ *Light Lumens* |
 | Painted terrain | Heights and paint layers from an in-game editor ride next to the spec as two PNGs instead of megabytes of text | `Terrain … overlay=<name> paintmats=Grass,Dirt` |
 | Water · poles | Map-wide water at an absolute height; thin poles that don't punch holes in the navmesh | `absz` · prop *Affect Navigation* |
+| Workbench | Search boxes for specs and Blueprints, color-coded check reports (warnings orange, errors red), fixed-width balance columns with sideways scroll so names stop truncating, aligned asset columns, a red Delete set apart, version and Help in the title bar | Tools ▸ Anvil |
 | Widget Builder | The 5,000-line editor file split by topic (core · theme · frame · check · layout · auto · shot · skin) — same commands, faster rebuilds | — |
 
 <img src="Docs/images/anvil_level_gallery.png" width="820" alt="Plan views of four level specs: streets, a village, an 8 km forest map, a small arena">
+
+## Made with Anvil
+
+All of this comes from a real game built on this plugin: maps from text specs, rooms filled by `furnish=`, screens from `.layout` specs.
+
+<img src="Docs/images/anvil_spec_to_game.jpg" width="820" alt="Downtown: the text spec, its plan view, and the built map in game">
+
+<img src="Docs/images/anvil_maps.jpg" width="820" alt="Three maps from the air: Downtown, Factory, Farmland">
+
+<img src="Docs/images/anvil_interiors.jpg" width="820" alt="Building interiors furnished by type: apartment, office, clinic, shop, warehouse, barracks, church">
+
+<img src="Docs/images/anvil_ui.jpg" width="820" alt="Two game screens next to the layout specs they were built from">
 
 ## New: tools moved in from a shipping game (2026-11)
 
