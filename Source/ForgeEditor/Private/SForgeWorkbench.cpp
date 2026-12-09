@@ -32,6 +32,9 @@
 #include "Misc/Paths.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "Widgets/SBoxPanel.h"
+#include "Widgets/SOverlay.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
@@ -64,6 +67,42 @@ namespace
 			.Text(T(Label))
 			.ToolTipText(T(Tip))
 			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+		];
+	}
+
+	/** 그 탭에서 가장 자주 누르는 단추 — 줄마다 하나만. 모든 단추가 같은 회색이라 어디부터 누를지 안 보였다. */
+	TSharedRef<SWidget> PrimaryButton(const FString& Label, const FString& Tip, TFunction<void()> OnClick)
+	{
+		return SNew(SBox).Padding(FMargin(0.f, 0.f, 4.f, 4.f))
+		[
+			SNew(SButton)
+			.ButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"))
+			.Text(T(Label))
+			.ToolTipText(T(Tip))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+		];
+	}
+
+	/** 되돌리기 어려운 일(지우기) — 옆 단추와 같은 모양이면 잘못 누른다 */
+	TSharedRef<SWidget> DangerButton(const FString& Label, const FString& Tip, TFunction<void()> OnClick)
+	{
+		return SNew(SBox).Padding(FMargin(12.f, 0.f, 4.f, 4.f))
+		[
+			SNew(SButton)
+			.ButtonColorAndOpacity(FLinearColor(0.55f, 0.12f, 0.1f))
+			.Text(T(Label))
+			.ToolTipText(T(Tip))
+			.OnClicked_Lambda([OnClick]() { OnClick(); return FReply::Handled(); })
+		];
+	}
+
+	TSharedRef<SWidget> Search(const FString& Hint, TFunction<void(const FString&)> OnChange, float Width = 220.f)
+	{
+		return SNew(SBox).WidthOverride(Width).Padding(FMargin(0.f, 0.f, 8.f, 4.f))
+		[
+			SNew(SSearchBox)
+			.HintText(T(Hint))
+			.OnTextChanged_Lambda([OnChange](const FText& Text) { OnChange(Text.ToString()); })
 		];
 	}
 
@@ -142,6 +181,27 @@ void SForgeWorkbench::Construct(const FArguments& InArgs)
 			[
 				Tabs
 			]
+			+ SHorizontalBox::Slot().FillWidth(1.f) [ SNullWidget::NullWidget ]
+			// 판 번호 · 도움말 — 어느 판을 쓰는지, 명령 · 스펙 문법을 어디서 보는지 창 안에 없었다
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0.f, 0.f, 8.f, 0.f)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text_Lambda([]()
+				{
+					const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Forge"));
+					return FText::FromString(Plugin.IsValid() ? TEXT("v") + Plugin->GetDescriptor().VersionName : FString());
+				})
+			]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				Button(TEXT("도움말"), TEXT("README — 명령 · 스펙 문법 · 설정"), []()
+				{
+					const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("Forge"));
+					const FString Url = Plugin.IsValid() && !Plugin->GetDescriptor().DocsURL.IsEmpty() ? Plugin->GetDescriptor().DocsURL : FString(TEXT("https://github.com/O3O-2022/Anvil#readme"));
+					FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+				})
+			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
@@ -215,6 +275,11 @@ TWeakPtr<SForgeAssetTab> SForgeAssetTab::Last;
 
 bool SForgeLevelTab::Pick(const FString& Name)
 {
+	if (!SpecFilter.IsEmpty())
+	{
+		SpecFilter.Reset();
+		ApplySpecFilter();
+	}
 	for (const TSharedPtr<FString>& Spec : Specs)
 	{
 		if (Spec.IsValid() && Spec->Equals(Name, ESearchCase::IgnoreCase))
@@ -241,7 +306,7 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 			[
 				SNew(SWrapBox).UseAllottedSize(true)
 				+ SWrapBox::Slot() [ Button(TEXT("새로고침"), TEXT("스펙 폴더를 다시 읽는다"), [this]() { RefreshSpecs(); }) ]
-				+ SWrapBox::Slot() [ Button(TEXT("검사"), TEXT("LB.Check — 시야선 · 걸어서 거리 · 엄폐 · 공정성"), [this]()
+				+ SWrapBox::Slot() [ PrimaryButton(TEXT("검사"), TEXT("LB.Check — 시야선 · 걸어서 거리 · 엄폐 · 공정성"), [this]()
 				{
 					if (!Selected().IsEmpty())
 					{
@@ -271,6 +336,10 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 			[
 				MakeLevelActions()
 			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f, 0.f, 2.f)
+			[
+				Search(TEXT("스펙 찾기"), [this](const FString& Text) { SpecFilter = Text; ApplySpecFilter(); }, 400.f)
+			]
 			+ SVerticalBox::Slot().FillHeight(1.f)
 			[
 				SAssignNew(SpecList, SListView<TSharedPtr<FString>>)
@@ -293,10 +362,18 @@ void SForgeLevelTab::Construct(const FArguments& InArgs)
 			SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(0.42f).Padding(6.f)
 			[
-				SNew(SScrollBox)
-				+ SScrollBox::Slot()
+				SNew(SBorder).BorderImage(FAppStyle::GetBrush("ToolPanel.DarkGroupBorder")).Padding(8.f)
 				[
-					SAssignNew(ReportText, STextBlock).AutoWrapText(true).Text(FForgeLang::Text(TEXT("왼쪽에서 스펙을 고르면 검사 보고서가 여기 뜬다.")))
+					SNew(SScrollBox)
+					+ SScrollBox::Slot()
+					[
+						SAssignNew(ReportBox, SVerticalBox)
+						+ SVerticalBox::Slot().AutoHeight()
+						[
+							SNew(STextBlock).AutoWrapText(true).ColorAndOpacity(FSlateColor::UseSubduedForeground())
+							.Text(FForgeLang::Text(TEXT("왼쪽에서 스펙을 고르면 검사 보고서가 여기 뜬다.")))
+						]
+					]
 				]
 			]
 			+ SHorizontalBox::Slot().FillWidth(0.58f).Padding(6.f)
@@ -358,14 +435,27 @@ TSharedRef<SWidget> SForgeLevelTab::MakeLevelActions()
 
 void SForgeLevelTab::RefreshSpecs()
 {
-	Specs.Reset();
+	AllSpecs.Reset();
 	TArray<FString> Files;
 	const FString Dir = FPaths::Combine(FPaths::ProjectDir(), GetDefault<ULevelBuilderSettings>()->SpecDirectory);
 	IFileManager::Get().FindFiles(Files, *FPaths::Combine(Dir, TEXT("*.lvl")), true, false);
 	Files.Sort();
 	for (const FString& File : Files)
 	{
-		Specs.Add(MakeShared<FString>(FPaths::GetBaseFilename(File)));
+		AllSpecs.Add(MakeShared<FString>(FPaths::GetBaseFilename(File)));
+	}
+	ApplySpecFilter();
+}
+
+void SForgeLevelTab::ApplySpecFilter()
+{
+	Specs.Reset();
+	for (const TSharedPtr<FString>& Spec : AllSpecs)
+	{
+		if (SpecFilter.IsEmpty() || Spec->Contains(SpecFilter))
+		{
+			Specs.Add(Spec);
+		}
 	}
 	if (SpecList.IsValid())
 	{
@@ -397,11 +487,24 @@ void SForgeLevelTab::ShowSpec(const FString& Name)
 	// 보고서는 줄마다 옮긴다 — 표의 틀이 한 줄씩이다(레벨 빌더는 한국어로 적는다)
 	TArray<FString> ReportLines;
 	Text.ParseIntoArrayLines(ReportLines, false);
-	for (FString& Line : ReportLines)
+	ReportBox->ClearChildren();
+	static const FSlateColor ErrorColor(FLinearColor(1.f, 0.35f, 0.3f));
+	for (int32 i = 0; i < ReportLines.Num(); ++i)
 	{
-		Line = FForgeLang::Tr(Line);
+		const FString Line = FForgeLang::Tr(ReportLines[i]);
+		// 머리줄은 "경고 1"처럼 개수만 말한다 — 색은 본문 줄에만
+		const bool bError = i > 0 && (Line.Contains(TEXT("Error")) || Line.Contains(TEXT("오류")));
+		const bool bWarning = i > 0 && !bError && (Line.Contains(TEXT("Warning")) || Line.Contains(TEXT("경고")));
+		// 머리줄(맵 이름 · 경고 수)은 굵게, 오류는 빨강 · 경고는 주황 — 나머지 숫자 줄은 그대로
+		ReportBox->AddSlot().AutoHeight().Padding(0.f, i == 0 ? 0.f : 1.f)
+		[
+			SNew(STextBlock)
+			.AutoWrapText(true)
+			.Text(FText::FromString(Line))
+			.Font(i == 0 ? FAppStyle::GetFontStyle("NormalFontBold") : FAppStyle::GetFontStyle("NormalFont"))
+			.ColorAndOpacity(bError ? ErrorColor : bWarning ? WarnColor : FSlateColor::UseForeground())
+		];
 	}
-	ReportText->SetText(FText::FromString(FString::Join(ReportLines, LINE_TERMINATOR)));
 	LoadImage(FPaths::Combine(Dir, Name + (ImageKind == 0 ? TEXT("_map.png") : TEXT("_bots.png"))));
 }
 
@@ -448,6 +551,7 @@ public:
 			[
 				SNew(STextBlock)
 				.Text(T(Row->Section))
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 				.ToolTipText(T(Shared.Num() > 0 ? FString::Printf(TEXT("표에서 %s 와(과) 한 절을 쓴다 — 고치면 같이 바뀐다"), *FString::Join(Shared, TEXT(", "))) : Row->Section))
 			];
 		}
@@ -456,6 +560,7 @@ public:
 		return SNew(SBox).Padding(FMargin(2.f, 1.f))
 		[
 			SNew(SEditableTextBox)
+			.Justification(ETextJustify::Right)
 			.Text_Lambda([Captured, Column]() { return T(ForgeBalance::EffectiveValue(*Captured, Column)); })
 			.ForegroundColor_Lambda([Captured, Column]()
 			{
@@ -490,6 +595,7 @@ void SForgeBalanceTab::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot().AutoHeight().Padding(6.f)
 		[
 			SNew(SWrapBox).UseAllottedSize(true)
+			+ SWrapBox::Slot() [ Search(TEXT("블루프린트 찾기"), [this](const FString& Text) { RowFilter = Text; ApplyRowFilter(); }) ]
 			+ SWrapBox::Slot() [ Button(TEXT("새로고침"), TEXT("표 파일과 블루프린트를 다시 읽는다"), [this]() { ForgeBalance::Table().Reload(); Refresh(); }) ]
 			+ SWrapBox::Slot() [ Button(TEXT("표 파일 열기"), TEXT("텍스트 편집기로 — 주석(왜 이 숫자인지)은 거기서"), []()
 			{
@@ -508,7 +614,8 @@ void SForgeBalanceTab::Construct(const FArguments& InArgs)
 			[
 				SNew(STextBlock)
 				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
-				.Text_Lambda([]() { return T(FString::Printf(TEXT("  %s  ·  파란 값 = 표가 정한 값, 흰 값 = 블루프린트 값"), *ForgeBalance::Table().GetAbsolutePath())); })
+				.Text_Lambda([this]() { return T(FString::Printf(TEXT("블루프린트 %d / %d · 칸 %d  ·  파란 값 = 표, 흰 값 = 블루프린트"), Rows.Num(), AllRows.Num(), Columns.Num())); })
+				.ToolTipText_Lambda([]() { return FText::FromString(ForgeBalance::Table().GetAbsolutePath()); })
 			]
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
@@ -522,24 +629,48 @@ void SForgeBalanceTab::Construct(const FArguments& InArgs)
 void SForgeBalanceTab::Refresh()
 {
 	Columns = ForgeBalance::Columns();
-	Rows.Reset();
+	AllRows.Reset();
 	for (const FForgeBalanceRow& Row : ForgeBalance::CollectRows())
 	{
-		Rows.Add(MakeShared<FForgeBalanceRow>(Row));
+		AllRows.Add(MakeShared<FForgeBalanceRow>(Row));
 	}
 	// 칸이 바뀔 수 있으므로 머리줄째 새로 만든다.
-	Header = SNew(SHeaderRow) + SHeaderRow::Column(TEXT("__Name")).DefaultLabel(FForgeLang::Text(TEXT("블루프린트"))).FillWidth(1.4f);
+	// 칸 너비는 고정 + 가로 스크롤 — 창 너비에 나눠 담으면 칸이 열다섯을 넘을 때 이름(`FireRateRPM` → `FireRateF`)과 값이 잘렸다.
+	// 칸 너비는 이름 길이에 맞추고(글자당 약 7.5px) 사람이 끌어 바꿀 수 있다.
+	Header = SNew(SHeaderRow) + SHeaderRow::Column(TEXT("__Name")).DefaultLabel(FForgeLang::Text(TEXT("블루프린트"))).ManualWidth(230.f);
 	for (const FString& Column : Columns)
 	{
 		FString Short = Column;
 		Column.Split(TEXT("."), nullptr, &Short, ESearchCase::CaseSensitive, ESearchDir::FromEnd);
-		Header->AddColumn(SHeaderRow::Column(FName(*Column)).DefaultLabel(T(Short)).DefaultTooltip(T(Column)).FillWidth(1.f));
+		Header->AddColumn(SHeaderRow::Column(FName(*Column)).DefaultLabel(T(Short)).DefaultTooltip(T(Column))
+			.ManualWidth(FMath::Clamp(Short.Len() * 7.5f + 24.f, 72.f, 170.f)));
 	}
 	ListHolder->SetContent(
-		SAssignNew(List, SListView<TSharedPtr<FForgeBalanceRow>>)
-		.ListItemsSource(&Rows)
-		.HeaderRow(Header)
-		.OnGenerateRow(this, &SForgeBalanceTab::MakeRow));
+		SNew(SScrollBox).Orientation(Orient_Horizontal)
+		+ SScrollBox::Slot()
+		[
+			SAssignNew(List, SListView<TSharedPtr<FForgeBalanceRow>>)
+			.ListItemsSource(&Rows)
+			.HeaderRow(Header)
+			.OnGenerateRow(this, &SForgeBalanceTab::MakeRow)
+		]);
+	ApplyRowFilter();
+}
+
+void SForgeBalanceTab::ApplyRowFilter()
+{
+	Rows.Reset();
+	for (const TSharedPtr<FForgeBalanceRow>& Row : AllRows)
+	{
+		if (RowFilter.IsEmpty() || Row->Section.Contains(RowFilter))
+		{
+			Rows.Add(Row);
+		}
+	}
+	if (List.IsValid())
+	{
+		List->RequestListRefresh();
+	}
 }
 
 TSharedRef<ITableRow> SForgeBalanceTab::MakeRow(TSharedPtr<FForgeBalanceRow> Row, const TSharedRef<STableViewBase>& Owner)
@@ -720,6 +851,47 @@ void SForgeBlueprintTab::ShowPins(TSharedPtr<FNodeItem> Item)
 
 // ============================================================================ 에셋
 
+/** 칸마다 머리줄과 같은 너비 — 예전엔 줄이 제 칸 비율을 따로 가져 머리줄을 끌어도 줄이 안 따라왔고, 긴 폴더가 잘렸다. */
+class SForgeAssetRowWidget : public SMultiColumnTableRow<TSharedPtr<FAssetData>>
+{
+public:
+	SLATE_BEGIN_ARGS(SForgeAssetRowWidget) {}
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& Owner, TSharedPtr<FAssetData> InItem)
+	{
+		Item = InItem;
+		SMultiColumnTableRow::Construct(FSuperRowType::FArguments().Padding(FMargin(0.f, 1.f)), Owner);
+	}
+
+	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override
+	{
+		FString Text = Item->AssetName.ToString();
+		bool bSubdued = false;
+		if (ColumnName == TEXT("Class"))
+		{
+			Text = Item->AssetClassPath.GetAssetName().ToString();
+			bSubdued = true;
+		}
+		else if (ColumnName == TEXT("Path"))
+		{
+			Text = Item->PackagePath.ToString();
+			bSubdued = true;
+		}
+		return SNew(SBox).Padding(FMargin(6.f, 1.f)).VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(FText::FromString(Text))
+			.ToolTipText(FText::FromString(Item->GetObjectPathString()))
+			.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			.ColorAndOpacity(bSubdued ? FSlateColor::UseSubduedForeground() : FSlateColor::UseForeground())
+		];
+	}
+
+private:
+	TSharedPtr<FAssetData> Item;
+};
+
 void SForgeAssetTab::Construct(const FArguments& InArgs)
 {
 	Last = SharedThis(this);
@@ -733,7 +905,13 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 			+ SWrapBox::Slot() [ Field(TEXT("폴더"), TAttribute<FText>::CreateLambda([this]() { return T(Folder); }), [this](const FString& V) { Folder = V; Refresh(); }, 200.f) ]
 			+ SWrapBox::Slot() [ Field(TEXT("종류"), TAttribute<FText>::CreateLambda([this]() { return T(ClassFilter); }), [this](const FString& V) { ClassFilter = V; Refresh(); }, 120.f) ]
 			+ SWrapBox::Slot() [ Field(TEXT("이름"), TAttribute<FText>::CreateLambda([this]() { return T(NameFilter); }), [this](const FString& V) { NameFilter = V; Refresh(); }, 120.f) ]
-			+ SWrapBox::Slot() [ Button(TEXT("목록"), TEXT(""), [this]() { Refresh(); }) ]
+			+ SWrapBox::Slot() [ PrimaryButton(TEXT("목록"), TEXT("폴더 · 종류 · 이름으로 거른 에셋"), [this]() { Refresh(); }) ]
+			+ SWrapBox::Slot().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+				.Text_Lambda([this]() { return T(FString::Printf(TEXT("  에셋 %d개"), Assets.Num())); })
+			]
 		]
 		+ SVerticalBox::Slot().AutoHeight().Padding(6.f, 0.f, 6.f, 6.f)
 		[
@@ -743,7 +921,11 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 			+ SWrapBox::Slot() [ Button(TEXT("새로 만들기"), TEXT("만들 종류 · 대상 경로로"), [this]() { ForgeOps::Run(TEXT("Asset.Create"), { CreateClass, TargetPath }); Refresh(); }) ]
 			+ SWrapBox::Slot() [ Button(TEXT("복제"), TEXT("고른 것을 대상 경로로"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Duplicate"), { SelectedPath(), TargetPath }); Refresh(); } }) ]
 			+ SWrapBox::Slot() [ Button(TEXT("옮기기"), TEXT("고른 것을 대상 경로로(참조도 따라 고친다)"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Rename"), { SelectedPath(), TargetPath }); Refresh(); } }) ]
-			+ SWrapBox::Slot() [ Button(TEXT("지우기"), TEXT("쓰는 곳이 있으면 거절한다"), [this]()
+			+ SWrapBox::Slot() [ Button(TEXT("저장"), TEXT("고른 에셋을 저장"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Save"), { SelectedPath() }); } }) ]
+			+ SWrapBox::Slot() [ Button(TEXT("열기"), TEXT("에셋 에디터"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Open"), { SelectedPath() }); } }) ]
+			+ SWrapBox::Slot() [ Button(TEXT("참조"), TEXT("쓰는 곳 · 쓰는 것을 콘솔 탭에"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Refs"), { SelectedPath() }); } }) ]
+			// 지우기는 맨 끝에 떼어 빨갛게 — 저장 · 열기 사이에 같은 회색으로 있어 잘못 누르기 쉬웠다
+			+ SWrapBox::Slot() [ DangerButton(TEXT("지우기"), TEXT("쓰는 곳이 있으면 거절한다"), [this]()
 			{
 				const FString Path = SelectedPath();
 				if (!Path.IsEmpty() && FMessageDialog::Open(EAppMsgType::YesNo, T(FString::Printf(TEXT("%s 를 지웁니다. 계속할까요?"), *Path))) == EAppReturnType::Yes)
@@ -753,14 +935,11 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 					Refresh();
 				}
 			}) ]
-			+ SWrapBox::Slot() [ Button(TEXT("저장"), TEXT(""), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Save"), { SelectedPath() }); } }) ]
-			+ SWrapBox::Slot() [ Button(TEXT("열기"), TEXT("에셋 에디터"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Open"), { SelectedPath() }); } }) ]
-			+ SWrapBox::Slot() [ Button(TEXT("참조"), TEXT("쓰는 곳 · 쓰는 것을 콘솔 탭에"), [this]() { if (!SelectedPath().IsEmpty()) { ForgeOps::Run(TEXT("Asset.Refs"), { SelectedPath() }); } }) ]
 		]
 		+ SVerticalBox::Slot().FillHeight(1.f)
 		[
 			SNew(SSplitter)
-			+ SSplitter::Slot().Value(0.45f)
+			+ SSplitter::Slot().Value(0.55f)
 			[
 				SAssignNew(AssetList, SListView<TSharedPtr<FAssetData>>)
 				.ListItemsSource(&Assets)
@@ -768,15 +947,9 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 					+ SHeaderRow::Column(TEXT("Name")).DefaultLabel(FForgeLang::Text(TEXT("이름"))).FillWidth(0.45f)
 					+ SHeaderRow::Column(TEXT("Class")).DefaultLabel(FForgeLang::Text(TEXT("종류"))).FillWidth(0.25f)
 					+ SHeaderRow::Column(TEXT("Path")).DefaultLabel(FForgeLang::Text(TEXT("폴더"))).FillWidth(0.3f))
-				.OnGenerateRow_Lambda([](TSharedPtr<FAssetData> Item, const TSharedRef<STableViewBase>& Owner)
+				.OnGenerateRow_Lambda([](TSharedPtr<FAssetData> Item, const TSharedRef<STableViewBase>& Owner) -> TSharedRef<ITableRow>
 				{
-					return SNew(STableRow<TSharedPtr<FAssetData>>, Owner).Padding(FMargin(6.f, 1.f))
-					[
-						SNew(SHorizontalBox)
-						+ SHorizontalBox::Slot().FillWidth(0.45f) [ SNew(STextBlock).Text(T(Item->AssetName.ToString())) ]
-						+ SHorizontalBox::Slot().FillWidth(0.25f) [ SNew(STextBlock).Text(T(Item->AssetClassPath.GetAssetName().ToString())).ColorAndOpacity(FSlateColor::UseSubduedForeground()) ]
-						+ SHorizontalBox::Slot().FillWidth(0.3f) [ SNew(STextBlock).Text(T(Item->PackagePath.ToString())).ColorAndOpacity(FSlateColor::UseSubduedForeground()) ]
-					];
+					return SNew(SForgeAssetRowWidget, Owner, Item);
 				})
 				.OnSelectionChanged_Lambda([this](TSharedPtr<FAssetData> Item, ESelectInfo::Type)
 				{
@@ -788,7 +961,22 @@ void SForgeAssetTab::Construct(const FArguments& InArgs)
 					}
 				})
 			]
-			+ SSplitter::Slot().Value(0.55f) [ Details.ToSharedRef() ]
+			// 아무것도 안 골랐을 때 안내 한 줄 — 빈 디테일 패널만 있으면 창 오른쪽 절반이 고장 난 것처럼 보였다
+			+ SSplitter::Slot().Value(0.45f)
+			[
+				SNew(SOverlay)
+				+ SOverlay::Slot() [ Details.ToSharedRef() ]
+				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.AutoWrapText(true)
+					.Justification(ETextJustify::Center)
+					.Margin(FMargin(24.f, 0.f))
+					.Text(T(TEXT("에셋을 고르면 모든 속성이 여기 뜬다")))
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+					.Visibility_Lambda([this]() { return Details->GetSelectedObjects().Num() > 0 ? EVisibility::Collapsed : EVisibility::HitTestInvisible; })
+				]
+			]
 		]
 	];
 	Refresh();

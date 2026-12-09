@@ -64,15 +64,20 @@ public:
 
 private:
 	void RefreshSpecs();
+	/** 찾기 칸에 맞는 스펙만 `Specs`로 — 맵이 서른 개를 넘자 목록을 훑는 데 오래 걸렸다 */
+	void ApplySpecFilter();
 	void ShowSpec(const FString& Name);
 	FString Selected() const;
 	void LoadImage(const FString& Path);
 	/** 설정의 `LevelActions` 단추 줄 */
 	TSharedRef<SWidget> MakeLevelActions();
 
+	TArray<TSharedPtr<FString>> AllSpecs;
 	TArray<TSharedPtr<FString>> Specs;
+	FString SpecFilter;
 	TSharedPtr<SListView<TSharedPtr<FString>>> SpecList;
-	TSharedPtr<STextBlock> ReportText;
+	/** 보고서 줄마다 한 글줄 — 경고 · 오류를 색으로(통글 하나일 때는 경고가 묻혔다) */
+	TSharedPtr<class SVerticalBox> ReportBox;
 	TSharedPtr<SImage> MapImage;
 	TSharedPtr<FSlateDynamicImageBrush> MapBrush;
 	/** 0 = 검사 그림(시야 · 엄폐), 1 = 봇 시험 판 그림(처치 지도). */
@@ -89,10 +94,13 @@ public:
 
 private:
 	void Refresh();
+	void ApplyRowFilter();
 	TSharedRef<ITableRow> MakeRow(TSharedPtr<FForgeBalanceRow> Row, const TSharedRef<STableViewBase>& Owner);
 
 	TArray<FString> Columns;
+	TArray<TSharedPtr<FForgeBalanceRow>> AllRows;
 	TArray<TSharedPtr<FForgeBalanceRow>> Rows;
+	FString RowFilter;
 	TSharedPtr<SListView<TSharedPtr<FForgeBalanceRow>>> List;
 	TSharedPtr<class SHeaderRow> Header;
 	TSharedPtr<class SBox> ListHolder;

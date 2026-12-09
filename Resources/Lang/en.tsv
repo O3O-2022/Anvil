@@ -277,3 +277,13 @@ Language: %s (%s) — reopen the Anvil window to refresh labels	Language: %s (%s
 문 앞 막힘 %d곳 — 문 앞뒤 1.2m에 걸음을 막는 것: %s	%d blocked doors — something blocks walking within 1.2 m of the door: %s
 계단 막힘 %d곳 — 계단 복도에 놓인 것: %s	%d blocked stairs — something stands in the stairwell: %s
 스펙 파일이 없다: %s	No spec file: %s
+# 2.1 workbench
+도움말	Help
+README — 명령 · 스펙 문법 · 설정	README — commands, spec syntax, settings
+스펙 찾기	Find spec
+블루프린트 찾기	Find Blueprint
+블루프린트 %d / %d · 칸 %d  ·  파란 값 = 표, 흰 값 = 블루프린트	Blueprints %d / %d · columns %d  ·  blue = table, white = Blueprint
+폴더 · 종류 · 이름으로 거른 에셋	Assets filtered by folder, class and name
+고른 에셋을 저장	Save the selected asset
+  에셋 %d개	  %d assets
+에셋을 고르면 모든 속성이 여기 뜬다	Pick an asset to see all of its properties here
