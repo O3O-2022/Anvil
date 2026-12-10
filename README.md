@@ -1,34 +1,31 @@
 <div align="center">
 
-<img src="Docs/images/anvil_banner.png" width="820" alt="Anvil — build an Unreal game from text and commands">
+<img src="Docs/images/intro_banner.jpg" width="820" alt="Anvil — the Unreal editor, driven by AI agents">
 
 # Anvil
 
-**Build an Unreal game from text and commands.**
-One editor plugin: widgets from layout specs · levels from text specs with gameplay checks · text balance tables · engine operations
-(assets, Blueprint defaults **and graph nodes**, actors). Everything is a console command, a request-file runner drives the editor unattended,
-and a tabbed workbench window puts it all one click away.
+**An Unreal Engine plugin made for AI agents, not for mouse clicks.**
+An agent such as Claude Code writes text and commands. Anvil saves real Unreal assets: UI as **Widget Blueprints**,
+maps as **.umap**, numbers as **Blueprint defaults**. It hands back logs, numbers and screenshots so the agent can check its own work.
 
 UE 5.5 · Win64 · C++ · no game-module dependency · [한국어](README.ko.md)
 
 [![Unreal Engine 5.5](https://img.shields.io/badge/Unreal_Engine-5.5-0E1128?logo=unrealengine&logoColor=white)](#install)
-[![Version 2.1](https://img.shields.io/badge/version-2.1-F0A030)](#new-in-21-2026-12)
+[![Version 2.1](https://img.shields.io/badge/version-2.1-E2431E)](#new-in-21-2026-12)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
 [![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/jHMqFSDtq)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
-
-<img src="Docs/images/anvil_hero.svg" width="820" alt="Animated: a level spec types in line by line and the map pieces appear, then LB.Check marks it fair">
-
-<img src="Docs/images/anvil_tabs.gif" width="820" alt="Anvil workbench — the six tabs">
 
 </div>
 
 ---
 
+<img src="Docs/images/intro_loop.jpg" width="820" alt="A request file with four commands, the log that came back, and the screenshot the editor took">
+
 ## Why
 
-Editor work is clicks. Clicks can't be reviewed, diffed, repeated on the next branch, or done by an AI agent.
-Anvil turns the editor into **commands with text sources**:
+An AI agent can't click through the Unreal editor. It can write files, run commands and read what comes back.
+Anvil turns editor work into exactly that. You say what you want, the agent does the typing, and the workbench window is there when you want to look or adjust something yourself.
 
 - **The source is a text file** (`Config/UI/*.layout`, `Config/Levels/*.lvl`, `Config/Balance/*.ini`). Change a line, rebuild; commit and review it.
 - **Every operation is one function** reachable three ways: a console command, a button in the workbench, and a line in a request file.
@@ -71,6 +68,8 @@ WB.AutoAll XY                            ; a Widget Blueprint for every C++ widg
 
 Without the editor at all: `python Plugins/Forge/Tools/forge.py level plot Crossroads` draws a spec from above.
 
+<img src="Docs/images/anvil_hero.svg" width="820" alt="Animated: a level spec types in line by line and the map pieces appear, then LB.Check marks it fair">
+
 <img src="Docs/images/anvil_spec_to_plan.png" width="820" alt="A level spec on the left, the plan view it produces on the right">
 
 ## New in 2.1 (2026-12)
@@ -95,13 +94,15 @@ furniture, lamps and street props are names you map to your own meshes in **Proj
 
 All of this comes from a real game built on this plugin: maps from text specs, rooms filled by `furnish=`, screens from `.layout` specs.
 
-<img src="Docs/images/anvil_spec_to_game.jpg" width="820" alt="Downtown: the text spec, its plan view, and the built map in game">
+<img src="Docs/images/intro_spec.jpg" width="820" alt="Part of the Downtown level spec next to the map it builds in the game">
 
-<img src="Docs/images/anvil_maps.jpg" width="820" alt="Three maps from the air: Downtown, Factory, Farmland">
+<img src="Docs/images/intro_check.jpg" width="820" alt="LB.Check on Crossroads: exposure map and the measured numbers">
 
-<img src="Docs/images/anvil_interiors.jpg" width="820" alt="Building interiors furnished by type: apartment, office, clinic, shop, warehouse, barracks, church">
+<img src="Docs/images/intro_rooms.jpg" width="820" alt="Six rooms furnished with furnish=apartment, office, clinic, shop, warehouse, barracks">
 
-<img src="Docs/images/anvil_ui.jpg" width="820" alt="Two game screens next to the layout specs they were built from">
+<img src="Docs/images/intro_ui.jpg" width="820" alt="A layout file and the Widget Blueprint saved from it">
+
+<img src="Docs/images/intro_maps.jpg" width="820" alt="Two maps from the air: factory and farmland">
 
 ## New: tools moved in from a shipping game (2026-11)
 
