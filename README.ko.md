@@ -1,5 +1,7 @@
 <div align="center">
 
+[English](README.md) · **한국어** · [日本語](Docs/i18n/README.ja.md) · [简体中文](Docs/i18n/README.zh-CN.md) · [繁體中文](Docs/i18n/README.zh-TW.md) · [Español](Docs/i18n/README.es.md) · [Português (Brasil)](Docs/i18n/README.pt-BR.md) · [Deutsch](Docs/i18n/README.de.md) · [Français](Docs/i18n/README.fr.md) · [Русский](Docs/i18n/README.ru.md)
+
 <img src="Docs/images/intro_banner.ko.svg" width="820" alt="Anvil, 언리얼 엔진 플러그인. AI 에이전트와 함께 맵과 UI를 만들어요">
 
 # Anvil
@@ -8,12 +10,12 @@
 UI는 **위젯 블루프린트**로, 맵은 **.umap**으로, 수치는 **블루프린트 기본값**으로 저장됩니다. 에셋 · 블루프린트 노드 · 액터도 만들고 고칩니다.
 Anvil 안에 AI가 들어 있지는 않습니다. Claude Code처럼 파일을 쓰고 명령을 실행하는 에이전트를 따로 준비해 주세요.
 
-UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
+UE 5.5 · Win64 · C++ · 게임 모듈을 모름
 
 [![Unreal Engine 5.5](https://img.shields.io/badge/Unreal_Engine-5.5-0E1128?logo=unrealengine&logoColor=white)](#설치)
 [![Version 2.1](https://img.shields.io/badge/version-2.1-E2431E)](#21에서-새로-생긴-것-2026-12)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/jHMqFSDtq)
+[![Discord](https://img.shields.io/badge/Discord-참여-5865F2?logo=discord&logoColor=white)](https://discord.gg/fQasmAYw9D)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-후원-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
 
 </div>
@@ -294,7 +296,7 @@ RequestFile=Saved/ForgeRequest.txt
 
 ## 함께하기
 
-- **Discord**: 질문 · 버그 · 만든 것 자랑 → https://discord.gg/jHMqFSDtq
+- **Discord**: 질문 · 버그 · 만든 것 자랑 → https://discord.gg/fQasmAYw9D
 - **Ko-fi**: Anvil이 시간을 아껴 줬다면 → https://ko-fi.com/zip_yogurt
 
 ---

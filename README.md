@@ -1,5 +1,7 @@
 <div align="center">
 
+**English** · [한국어](README.ko.md) · [日本語](Docs/i18n/README.ja.md) · [简体中文](Docs/i18n/README.zh-CN.md) · [繁體中文](Docs/i18n/README.zh-TW.md) · [Español](Docs/i18n/README.es.md) · [Português (Brasil)](Docs/i18n/README.pt-BR.md) · [Deutsch](Docs/i18n/README.de.md) · [Français](Docs/i18n/README.fr.md) · [Русский](Docs/i18n/README.ru.md)
+
 <img src="Docs/images/intro_banner.svg" width="820" alt="Anvil, an Unreal Engine plugin. Build maps and UI with your AI agent">
 
 # Anvil
@@ -8,12 +10,12 @@
 UI is saved as **Widget Blueprints**, maps as **.umap**, numbers as **Blueprint defaults**. It also creates and edits assets, Blueprint nodes and actors.
 There is no AI inside Anvil. Bring an agent that can write files and run commands, such as Claude Code.
 
-UE 5.5 · Win64 · C++ · no game-module dependency · [한국어](README.ko.md)
+UE 5.5 · Win64 · C++ · no game-module dependency
 
 [![Unreal Engine 5.5](https://img.shields.io/badge/Unreal_Engine-5.5-0E1128?logo=unrealengine&logoColor=white)](#install)
 [![Version 2.1](https://img.shields.io/badge/version-2.1-E2431E)](#new-in-21-2026-12)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3DA639)](LICENSE)
-[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/jHMqFSDtq)
+[![Discord](https://img.shields.io/badge/Discord-join-5865F2?logo=discord&logoColor=white)](https://discord.gg/fQasmAYw9D)
 [![Ko-fi](https://img.shields.io/badge/Ko--fi-support-FF5E5B?logo=ko-fi&logoColor=white)](https://ko-fi.com/zip_yogurt)
 
 </div>
@@ -299,7 +301,7 @@ RequestFile=Saved/ForgeRequest.txt
 
 ## Community
 
-- **Discord**: questions, bug reports, show what you built → https://discord.gg/jHMqFSDtq
+- **Discord**: questions, bug reports, show what you built → https://discord.gg/fQasmAYw9D
 - **Ko-fi**: if Anvil saves you time → https://ko-fi.com/zip_yogurt
 
 ---
