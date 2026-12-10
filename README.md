@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="Docs/images/intro_banner.jpg" width="820" alt="Anvil — the Unreal editor, driven by AI agents">
+<img src="Docs/images/intro_banner.svg" width="820" alt="Anvil, an Unreal Engine plugin. Build maps and UI with your AI agent">
 
 # Anvil
 
-**An Unreal Engine plugin made for AI agents, not for mouse clicks.**
-An agent such as Claude Code writes text and commands. Anvil saves real Unreal assets: UI as **Widget Blueprints**,
-maps as **.umap**, numbers as **Blueprint defaults**. It hands back logs, numbers and screenshots so the agent can check its own work.
+**Add this plugin to your Unreal project and do editor work by talking to the AI agent you already use.**
+UI is saved as **Widget Blueprints**, maps as **.umap**, numbers as **Blueprint defaults**. It also creates and edits assets, Blueprint nodes and actors.
+There is no AI inside Anvil. Bring an agent that can write files and run commands, such as Claude Code.
 
 UE 5.5 · Win64 · C++ · no game-module dependency · [한국어](README.ko.md)
 
@@ -19,6 +19,18 @@ UE 5.5 · Win64 · C++ · no game-module dependency · [한국어](README.ko.md)
 </div>
 
 ---
+
+<img src="Docs/images/anim_level.svg" width="820" alt="Animated: you ask for a map, the agent writes a spec, the Anvil check finds a long sight line, one wall line fixes it">
+
+## Who does what
+
+| | Job |
+| --- | --- |
+| **You** | Say what you want: "make a small map for two teams" |
+| **AI agent** (Claude Code, etc.) | Writes the spec files and Anvil commands, reads the results, fixes what is wrong |
+| **Anvil** (the Unreal plugin) | Runs the commands inside the editor, saves the assets, returns logs, numbers and screenshots |
+
+You can also use it without an agent, from the console or the workbench window (Tools ▸ Anvil).
 
 <img src="Docs/images/intro_loop.jpg" width="820" alt="A request file with four commands, the log that came back, and the screenshot the editor took">
 
@@ -68,8 +80,6 @@ WB.AutoAll XY                            ; a Widget Blueprint for every C++ widg
 
 Without the editor at all: `python Plugins/Forge/Tools/forge.py level plot Crossroads` draws a spec from above.
 
-<img src="Docs/images/anvil_hero.svg" width="820" alt="Animated: a level spec types in line by line and the map pieces appear, then LB.Check marks it fair">
-
 <img src="Docs/images/anvil_spec_to_plan.png" width="820" alt="A level spec on the left, the plan view it produces on the right">
 
 ## New in 2.1 (2026-12)
@@ -100,7 +110,7 @@ All of this comes from a real game built on this plugin: maps from text specs, r
 
 <img src="Docs/images/intro_rooms.jpg" width="820" alt="Six rooms furnished with furnish=apartment, office, clinic, shop, warehouse, barracks">
 
-<img src="Docs/images/intro_ui.jpg" width="820" alt="A layout file and the Widget Blueprint saved from it">
+<img src="Docs/images/anim_ui.svg" width="820" alt="Animated: each layout line places a piece of the screen, then it is saved as the WBP_MapSelect Widget Blueprint">
 
 <img src="Docs/images/intro_maps.jpg" width="820" alt="Two maps from the air: factory and farmland">
 

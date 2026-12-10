@@ -1,12 +1,12 @@
 <div align="center">
 
-<img src="Docs/images/intro_banner.ko.jpg" width="820" alt="Anvil — AI 에이전트가 다루는 언리얼 에디터">
+<img src="Docs/images/intro_banner.ko.svg" width="820" alt="Anvil, 언리얼 엔진 플러그인. AI 에이전트와 함께 맵과 UI를 만들어요">
 
 # Anvil
 
-**사람이 클릭하는 도구가 아니라, AI 에이전트가 쓰는 언리얼 엔진 플러그인입니다.**
-Claude Code 같은 에이전트가 글자와 명령을 적으면 Anvil이 언리얼 에셋으로 저장합니다. UI는 **위젯 블루프린트**, 맵은 **.umap**, 수치는 **블루프린트 기본값**이 됩니다.
-결과는 로그 · 숫자 · 사진으로 돌려주기 때문에 에이전트가 스스로 확인하고 다시 고칠 수 있습니다.
+**언리얼 프로젝트에 넣으면, 쓰던 AI 에이전트와 대화하며 에디터 작업을 할 수 있는 플러그인입니다.**
+UI는 **위젯 블루프린트**로, 맵은 **.umap**으로, 수치는 **블루프린트 기본값**으로 저장됩니다. 에셋 · 블루프린트 노드 · 액터도 만들고 고칩니다.
+Anvil 안에 AI가 들어 있지는 않습니다. Claude Code처럼 파일을 쓰고 명령을 실행하는 에이전트를 따로 준비해 주세요.
 
 UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
 
@@ -19,6 +19,18 @@ UE 5.5 · Win64 · C++ · 게임 모듈을 모름 · [English](README.md)
 </div>
 
 ---
+
+<img src="Docs/images/anim_level.ko.svg" width="820" alt="움직이는 그림: 맵을 부탁하면 에이전트가 스펙을 쓰고, Anvil 검사가 긴 시야선을 찾고, 벽 한 줄을 더해 통과한다">
+
+## 누가 무엇을 하나
+
+| | 하는 일 |
+| --- | --- |
+| **나** | 원하는 것을 말합니다. "두 팀이 싸울 작은 맵을 만들어 줘" |
+| **AI 에이전트**(Claude Code 등) | 스펙 파일과 Anvil 명령을 쓰고, 결과를 읽고 고칩니다 |
+| **Anvil**(언리얼 플러그인) | 에디터 안에서 명령을 실행해 에셋으로 저장하고 로그 · 숫자 · 사진을 돌려줍니다 |
+
+에이전트 없이 콘솔이나 작업대 창(도구 ▸ Anvil)에서 직접 써도 됩니다.
 
 <img src="Docs/images/intro_loop.ko.jpg" width="820" alt="명령 네 줄을 적은 부탁 파일, 돌아온 로그, 에디터가 찍은 사진">
 
@@ -65,8 +77,6 @@ WB.AutoAll XY                            ; XY로 시작하는 C++ 위젯 부모�
 
 에디터 없이도: `python Plugins/Forge/Tools/forge.py level plot Crossroads`가 스펙을 위에서 본 그림으로 그립니다.
 
-<img src="Docs/images/anvil_hero.svg" width="820" alt="레벨 스펙이 한 줄씩 써지면 맵 조각이 나타나고 LB.Check가 판정하는 애니메이션">
-
 <img src="Docs/images/anvil_spec_to_plan.png" width="820" alt="왼쪽 레벨 스펙, 오른쪽 그것으로 그린 평면도">
 
 ## 2.1에서 새로 생긴 것(2026-12)
@@ -97,7 +107,7 @@ WB.AutoAll XY                            ; XY로 시작하는 C++ 위젯 부모�
 
 <img src="Docs/images/intro_rooms.ko.jpg" width="820" alt="furnish= 한 단어로 채운 방 여섯">
 
-<img src="Docs/images/intro_ui.ko.jpg" width="820" alt="배치 파일과 그것으로 저장한 위젯 블루프린트 화면">
+<img src="Docs/images/anim_ui.ko.svg" width="820" alt="움직이는 그림: 배치 파일 한 줄마다 화면 조각이 놓이고 WBP_MapSelect 위젯 블루프린트로 저장된다">
 
 <img src="Docs/images/intro_maps.ko.jpg" width="820" alt="하늘에서 본 공장과 농촌 맵">
 
